@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MiniDSPSharp.Api/MiniDSPSharp.Api.csproj" />
+    <Project Path="src/MiniDSPSharp.Core/MiniDSPSharp.Core.csproj" />
+    <Project Path="src/MiniDSPSharp.Desktop/MiniDSPSharp.Desktop.csproj" />
+    <Project Path="src/MiniDSPSharp.Protocol/MiniDSPSharp.Protocol.csproj" />
+    <Project Path="src/MiniDSPSharp.Transport/MiniDSPSharp.Transport.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MiniDSPSharp.Tests/MiniDSPSharp.Tests.csproj" />
+  </Folder>
+</Solution>

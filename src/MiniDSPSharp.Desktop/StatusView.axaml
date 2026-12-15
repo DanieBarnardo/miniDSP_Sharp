@@ -1,0 +1,97 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:MiniDSPSharp.Desktop"
+             x:Class="MiniDSPSharp.Desktop.StatusView"
+             x:DataType="local:StatusViewModel"
+             Background="#10151E">
+  <UserControl.Resources>
+    <DataTemplate x:Key="ChoiceTemplate" x:DataType="local:Choice">
+      <Button Content="{Binding Label}" Classes.active="{Binding Selected}" Command="{Binding Choose}"
+              Margin="0,0,7,5" Padding="13,7" CornerRadius="7"/>
+    </DataTemplate>
+    <ItemsPanelTemplate x:Key="ChoicePanel"><WrapPanel/></ItemsPanelTemplate>
+  </UserControl.Resources>
+  <UserControl.Styles>
+    <Style Selector="Button.active">
+      <Setter Property="Background" Value="#78E7C8"/>
+      <Setter Property="Foreground" Value="#10151E"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="Button.muted">
+      <Setter Property="Background" Value="#A33742"/>
+    </Style>
+  </UserControl.Styles>
+  <TabControl>
+  <TabItem Header="Master">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+  <Grid Margin="30,24" RowDefinitions="Auto,Auto,Auto,*,Auto">
+    <Grid ColumnDefinitions="*,Auto">
+      <StackPanel Spacing="4">
+        <TextBlock Text="{Binding Model}" FontWeight="SemiBold" FontSize="23"/>
+        <TextBlock Text="{Binding Firmware}" Foreground="#A8B9CE" FontSize="13"/>
+      </StackPanel>
+      <Border Grid.Column="1" Background="#193833" VerticalAlignment="Top" CornerRadius="14" Padding="14,6">
+        <TextBlock Text="{Binding Mode}" Foreground="#78E7C8" FontWeight="SemiBold"/>
+      </Border>
+    </Grid>
+    <StackPanel Grid.Row="1" Margin="0,20,0,12" Spacing="5">
+      <TextBlock Text="Master volume" Foreground="#A8B9CE" FontSize="15"/>
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+        <TextBlock Text="{Binding Volume}" Foreground="#78E7C8" FontSize="40" FontWeight="SemiBold"/>
+        <Button Grid.Column="1" Content="−" FontSize="20" Width="42" Height="40" HorizontalContentAlignment="Center"
+                Command="{Binding Lower}" IsEnabled="{Binding CanLower}" AutomationProperties.Name="Lower volume by 0.5 dB"/>
+        <Button Grid.Column="2" Content="+" FontSize="20" Width="42" Height="40" Margin="6,0,14,0" HorizontalContentAlignment="Center"
+                Command="{Binding Raise}" IsEnabled="{Binding CanRaise}" AutomationProperties.Name="Raise volume by 0.5 dB"/>
+        <Button Grid.Column="3" Content="{Binding Mute}" Classes.muted="{Binding Muted}" Height="40" Width="94"
+                HorizontalContentAlignment="Center" Command="{Binding ToggleMute}" IsEnabled="{Binding CanEdit}"/>
+      </Grid>
+      <Grid ColumnDefinitions="*,126" IsVisible="{Binding Supported}">
+        <Slider Minimum="-127" Maximum="0" SmallChange="0.5" LargeChange="3" TickFrequency="0.5"
+                IsSnapToTickEnabled="True" Value="{Binding Draft, Mode=TwoWay}" Margin="0,0,14,0"
+                IsEnabled="{Binding CanEdit}" AutomationProperties.Name="Proposed volume in decibels"/>
+        <Button Grid.Column="1" Content="{Binding ApplyLabel}" HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center" Command="{Binding ApplyVolume}" IsEnabled="{Binding CanApply}"/>
+      </Grid>
+    </StackPanel>
+    <Border Grid.Row="2" Background="#1D2635" CornerRadius="12" Padding="16,16,10,10">
+      <Grid>
+        <TextBlock Text="{Binding Summary}" IsVisible="{Binding !Supported}" TextWrapping="Wrap"/>
+        <Grid ColumnDefinitions="76,*" RowDefinitions="Auto,Auto" RowSpacing="5"
+              IsVisible="{Binding Supported}" IsEnabled="{Binding CanEdit}">
+          <TextBlock Text="Input" Margin="0,7" Foreground="#C4D4EB"/>
+          <ItemsControl Grid.Column="1" ItemsSource="{Binding Sources}" ItemTemplate="{StaticResource ChoiceTemplate}"
+                        ItemsPanel="{StaticResource ChoicePanel}"/>
+          <TextBlock Grid.Row="1" Text="Preset" Margin="0,7" Foreground="#C4D4EB"/>
+          <ItemsControl Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Presets}" ItemTemplate="{StaticResource ChoiceTemplate}"
+                        ItemsPanel="{StaticResource ChoicePanel}"/>
+        </Grid>
+      </Grid>
+    </Border>
+    <StackPanel Grid.Row="3" VerticalAlignment="Center" Margin="0,20" Spacing="10">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Text="{Binding MeterTitle}" FontWeight="SemiBold" FontSize="16"/>
+        <TextBlock Grid.Column="1" Text="dBFS" IsVisible="{Binding HasMeters}" Foreground="#A8B9CE"/>
+      </Grid>
+      <ItemsControl ItemsSource="{Binding Meters}" IsVisible="{Binding HasMeters}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="local:Meter">
+            <Grid ColumnDefinitions="82,*,64" Height="32">
+              <TextBlock Text="{Binding Name}" VerticalAlignment="Center"/>
+              <ProgressBar Grid.Column="1" Value="{Binding Position}" Maximum="90" Height="8"
+                           VerticalAlignment="Center" Foreground="#58D9B9" Background="#27364A"/>
+              <TextBlock Grid.Column="2" Text="{Binding Reading}" Foreground="#C4D4EB"
+                         VerticalAlignment="Center" HorizontalAlignment="Right"/>
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+    <TextBlock Grid.Row="4" Text="{Binding Message}" Foreground="#A8B9CE" FontSize="13"/>
+  </Grid>
+  </ScrollViewer>
+  </TabItem>
+  <TabItem Header="Signal processing">
+    <local:DspEditor x:Name="Editor"/>
+  </TabItem>
+  </TabControl>
+</UserControl>

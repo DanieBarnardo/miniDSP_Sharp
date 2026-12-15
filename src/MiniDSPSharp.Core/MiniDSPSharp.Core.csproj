@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../MiniDSPSharp.Transport/MiniDSPSharp.Transport.csproj" />
+    <ProjectReference Include="../MiniDSPSharp.Protocol/MiniDSPSharp.Protocol.csproj" />
+  </ItemGroup>
+</Project>
