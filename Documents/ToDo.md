@@ -17,6 +17,10 @@ Update this checklist as work is identified, completed or verified. Keep hardwar
 - [ ] Extend the HTTP API beyond `GET /health` to expose device status and controls.
 - [ ] Add DSP profiles beyond the 96 kHz 2x4 HD, including the 48 kHz variant. Verify sample rate and register mappings before enabling writes.
 
+## Project documentation
+
+- [x] Add [AGENTS.md](../AGENTS.md) with shared development, testing and Git instructions for both PCs.
+
 ## Completed in [778800a](https://github.com/DanieBarnardo/miniDSP_Sharp/commit/778800a752fbd3d30b7be3d7add61411532968d7)
 
 - [x] Build the .NET 10 solution, protocol library and Avalonia dashboard.
