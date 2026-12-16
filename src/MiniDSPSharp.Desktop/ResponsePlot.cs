@@ -11,14 +11,26 @@ public sealed class ResponsePlot : Control
 {
     private double[]? db;
     private string title = "";
-    private static readonly Pen GridLine = new(Brush.Parse("#314056"));
-    private static readonly Pen Curve = new(Brush.Parse("#78E7C8"), 2);
-    private static readonly IBrush Text = Brush.Parse("#B0C4DE");
+    private readonly Pen GridLine = new(Brush.Parse("#B3B3BA"));
+    private readonly Pen Curve = new(Brush.Parse("#DE7900"), 2);
+    private readonly IBrush Text = Brush.Parse("#393441");
 
-    public ResponsePlot() => Height = 160;
+    private bool equalizer;
+    public ResponsePlot() => Height = 233;
+
+    public void ShowEqualizer(Biquad[] stages, int known, bool enabled)
+    {
+        equalizer = true;
+        title = $"PEQ preview   ·   {stages.Length} enabled" +
+            (known < 10 ? $"   ·   {10 - known} unavailable bands omitted" : "") +
+            (enabled ? "" : "   ·   Selected band bypassed");
+        Calculate(stages, null);
+        InvalidateVisual();
+    }
 
     public void ShowCoefficients(float[] raw)
     {
+        equalizer = raw.Length == 5;
         var stages = new Biquad[raw.Length / 5];
         for (int i = 0; i < stages.Length; i++)
         {
@@ -32,6 +44,7 @@ public sealed class ResponsePlot : Control
 
     public void Show(DspSetting? setting)
     {
+        equalizer = false;
         db = null;
         InvalidateVisual();
         if (setting == null) return;
@@ -66,7 +79,7 @@ public sealed class ResponsePlot : Control
                 db = null;
                 return;
             }
-            db[i] = Math.Clamp(20 * Math.Log10(response.Magnitude), -48, 18);
+            db[i] = Math.Clamp(20 * Math.Log10(response.Magnitude), equalizer ? -20 : -48, equalizer ? 20 : 18);
         }
     }
 
@@ -76,20 +89,25 @@ public sealed class ResponsePlot : Control
             new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 12, Text), new(x, y));
         Label(db == null ? "Check filter parameters" : title, 36, 0);
         Label("dB", 0, 0);
-        Label("Hz", Bounds.Width - 18, 139);
+        Label("Hz", Bounds.Width - 18, Height - 19);
         if (db == null) return;
         double width = Math.Max(1, Bounds.Width - 78);
-        double Y(double value) => 24 + (18 - value) * 110 / 66;
-        foreach (int gain in new[] { 12, 0, -12, -24, -36, -48 })
+        double bottom = Height - 25;
+        double Y(double value) => 24 + ((equalizer ? 20 : 18) - value) * (bottom - 24) / (equalizer ? 40 : 66);
+        var major = new Pen(Brush.Parse("#858592"));
+        context.FillRectangle(Brush.Parse("#F6F6F7"), new Rect(36, 24, width, bottom - 24));
+        foreach (int gain in equalizer ? new[] { 20, 15, 10, 5, 0, -5, -10, -15, -20 } : new[] { 12, 0, -12, -24, -36, -48 })
         {
             Label(gain.ToString(), 0, Y(gain) - 7);
-            context.DrawLine(GridLine, new(36, Y(gain)), new(36 + width, Y(gain)));
+            context.DrawLine(gain == 0 ? major : GridLine, new(36, Y(gain)), new(36 + width, Y(gain)));
         }
-        foreach (int hz in new[] { 10, 100, 1000, 10000, 20000 })
+        for (int decade = 10; decade <= 10000; decade *= 10)
+        for (int step = 1; step < 10 && step * decade <= 20000; step++)
         {
+            int hz = step * decade;
             double x = 36 + width * Math.Log(hz / 10.0, 2000);
-            context.DrawLine(GridLine, new(x, 24), new(x, 134));
-            Label(hz < 1000 ? hz.ToString() : $"{hz / 1000}k", x - 8, 139);
+            context.DrawLine(step == 1 ? major : GridLine, new(x, 24), new(x, bottom));
+            if (step is 1 or 2 or 5) Label(hz.ToString(), x - 11, bottom + 4);
         }
         var line = new StreamGeometry();
         using (var path = line.Open())

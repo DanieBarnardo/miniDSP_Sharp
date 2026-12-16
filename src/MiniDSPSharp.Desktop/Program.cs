@@ -20,7 +20,7 @@ public sealed class App : Application
     public override void Initialize()
     {
         Styles.Add(new FluentTheme());
-        RequestedThemeVariant = ThemeVariant.Dark;
+        RequestedThemeVariant = ThemeVariant.Light;
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -28,10 +28,12 @@ public sealed class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var model = new StatusViewModel();
+            using var icon = Avalonia.Platform.AssetLoader.Open(new Uri("avares://MiniDSPSharp.Desktop/Assets/DansMiniDSP.png"));
             var window = new Window
             {
-                Title = "MiniDSPSharp",
-                Width = 720, Height = 810, MinWidth = 490, MinHeight = 580,
+                Title = "Dan's miniDSP",
+                Icon = new WindowIcon(icon),
+                Width = 1080, Height = 760, MinWidth = 640, MinHeight = 480,
                 Content = new StatusView(), DataContext = model
             };
             desktop.MainWindow = window;

@@ -7,6 +7,8 @@ namespace MiniDSPSharp.Core;
 
 public sealed partial class DspConfiguration
 {
+    public uint? PluginTimestamp { get; private init; }
+
     // Legacy miniDSP 2x4 HD <setting> format, as in minidsp-rs test_fixtures/config1.
     public static DspConfiguration FromXml(Stream stream)
     {
@@ -19,7 +21,12 @@ public sealed partial class DspConfiguration
             !root.Elements("filter").Any(x => (string?)x.Attribute("name") == "PEQ_1_10" && (int?)x.Attribute("addr") == 8325))
             throw new InvalidDataException("Expected a 96 kHz 2x4 HD setting XML file.");
 
-        var result = new DspConfiguration();
+        var result = new DspConfiguration
+        {
+            template = root,
+            PluginTimestamp = uint.TryParse(root.Element("timestamp")?.Value, NumberStyles.None,
+                CultureInfo.InvariantCulture, out var stamp) ? stamp : null
+        };
         var items = root.Elements().Where(x => x.Attribute("addr") != null)
             .ToDictionary(x => (int)x.Attribute("addr")!);
         float Number(int address) => (float?)items.GetValueOrDefault(address)?.Element("dec") ?? float.NaN;

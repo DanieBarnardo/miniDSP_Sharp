@@ -10,10 +10,10 @@ using static MiniDSPSharp.Core.DspSetting;
 
 namespace MiniDSPSharp.Desktop;
 
-public sealed class DspEditor : UserControl
+public sealed partial class DspEditor : UserControl
 {
-    private static readonly IBrush Mint = Brush.Parse("#78E7C8");
-    private static readonly IBrush Soft = Brush.Parse("#ACBED4");
+    private static readonly IBrush Success = Brush.Parse("#16684F");
+    private static readonly IBrush Soft = Brush.Parse("#413651");
     private static readonly string[] Outputs = ["Output 1", "Output 2", "Output 3", "Output 4"];
     private static readonly string[] Inputs = ["Input 1", "Input 2"];
     private static readonly Type[] Types = [typeof(Gain), typeof(Mute), typeof(Route), typeof(Delay),
@@ -22,13 +22,13 @@ public sealed class DspEditor : UserControl
     private readonly ComboBox block = Select(["Channel gain", "Channel mute", "Routing", "Delay", "Polarity",
         "Parametric EQ", "Crossover", "Compressor", "FIR filter"], 0);
     private readonly ComboBox channel = Select([], -1), slot = Select([], -1);
-    private readonly TextBlock heading = Label("Searching for miniDSP…", 21);
+    private readonly TextBlock heading = Label("", 16);
     private readonly TextBlock note = Label("");
     private readonly TextBlock result = Label("");
     private readonly TextBlock levels = Label("");
-    private readonly StackPanel form = new() { Spacing = 14 };
-    private readonly StackPanel edit = new() { Spacing = 14 };
-    private readonly Button apply = new() { Content = "Apply settings", Background = Mint, Foreground = Brushes.Black,
+    private readonly StackPanel form = new() { Spacing = 8 };
+    private readonly Grid edit = new() { RowDefinitions = new("Auto,Auto,*"), RowSpacing = 7 };
+    private readonly Button apply = new() { Content = "Apply settings", Background = Brush.Parse("#341651"), Foreground = Brushes.White,
         FontWeight = FontWeight.SemiBold, Padding = new Thickness(20, 10) };
     private readonly ResponsePlot plot = new();
     private readonly DispatcherTimer progress = new() { Interval = TimeSpan.FromMilliseconds(150) };
@@ -36,56 +36,101 @@ public sealed class DspEditor : UserControl
     private Func<DspSetting>? read;
     private bool changing, sending, downloading;
     private readonly TextBlock source = Label("");
-    private readonly Button download = new() { Content = "Download active preset" };
+    private readonly Button download = new() { Content = "Refresh" };
     private readonly Button xml = new() { Content = "Open preset XML…" };
+    private readonly Button savedPreview = new() { Name = "SavedPreview", IsVisible = false };
+    private string? previewLink, previewName;
+    private int revision;
+    private bool unavailable;
+    private readonly PluginPresetStore pluginStore = new();
     private DspConfiguration? imported;
     private int Index => channel.SelectedIndex;
     private int Slot => Math.Max(0, slot.SelectedIndex);
     private Type Kind => Types[block.SelectedIndex];
 
+    private readonly MixerView inputs, outputs;
+    private readonly StackPanel detail = new() { Spacing = 8, Margin = new Thickness(16, 10) };
+    private readonly Button[] pages = [new() { Content = "Inputs & Routing" }, new() { Content = "Outputs" },
+        new() { Content = "Signal processing" }];
+    private readonly Grid bands = new();
+    private float? proposedGain;
+    private int page;
+
     public DspEditor()
     {
-        var selectors = new WrapPanel();
+        inputs = new(false, OpenBlock);
+        outputs = new(true, OpenBlock);
+        var tools = new WrapPanel();
+        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+        for (int i = 0; i < pages.Length; i++)
+        {
+            int p = i;
+            pages[i].Click += (_, _) => Navigate(p);
+            pages[i].FontWeight = FontWeight.SemiBold;
+            pages[i].MinWidth = 130;
+            tabs.Children.Add(pages[i]);
+        }
+        tools.Children.Add(tabs);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
+        download.Background = xml.Background = Brush.Parse("#F2F2F4");
+        actions.Children.Add(download);
+        actions.Children.Add(xml);
+        SetupPresets(actions);
+        tools.Children.Add(actions);
+        edit.Children.Add(tools);
+
+        var selectors = new DockPanel();
         selectors.Children.Add(block);
         selectors.Children.Add(channel);
         selectors.Children.Add(slot);
-        var panel = new StackPanel { Margin = new Thickness(26, 16), Spacing = 15 };
-        panel.Children.Add(heading);
-        panel.Children.Add(levels);
-        var actions = new WrapPanel();
-        download.Margin = new Thickness(0, 0, 10, 0);
-        actions.Children.Add(download);
-        actions.Children.Add(xml);
-        edit.Children.Add(actions);
-        edit.Children.Add(source);
-        edit.Children.Add(selectors);
-        edit.Children.Add(note);
-        edit.Children.Add(new Border
-        {
-            Background = Brush.Parse("#1D2635"), Padding = new Thickness(18), CornerRadius = new CornerRadius(12),
-            Child = form
-        });
-        edit.Children.Add(plot);
-        edit.Children.Add(apply);
+        heading.HorizontalAlignment = HorizontalAlignment.Right;
+        selectors.Children.Add(heading);
+        detail.Children.Add(selectors);
+        detail.Children.Add(plot);
+        detail.Children.Add(bands);
+        detail.Children.Add(form);
+        var footer = new DockPanel();
+        DockPanel.SetDock(apply, Dock.Right);
+        footer.Children.Add(apply);
+        EnableLiveEdits(footer);
+        footer.Children.Add(note);
+        detail.Children.Add(footer);
+        var surface = new Grid { Background = Brush.Parse("#EAEAEC") };
+        surface.Children.Add(inputs);
+        surface.Children.Add(outputs);
+        surface.Children.Add(detail);
+        Grid.SetRow(surface, 2);
+        edit.Children.Add(surface);
+        source.Name = "SettingsSource";
+        var status = new DockPanel { Margin = new Thickness(4, 0) };
+        DockPanel.SetDock(savedPreview, Dock.Right);
+        status.Children.Add(savedPreview);
+        status.Children.Add(source);
+        Grid.SetRow(status, 1);
+        edit.Children.Add(status);
+        var panel = new Grid { RowDefinitions = new("*,Auto") };
         panel.Children.Add(edit);
+        Grid.SetRow(result, 1);
         panel.Children.Add(result);
-        Content = new ScrollViewer { Content = panel };
+        result.IsVisible = false;
+        result.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == TextBlock.TextProperty) result.IsVisible = !string.IsNullOrEmpty(result.Text);
+        };
+        Content = panel;
         edit.IsVisible = false;
-        levels.Foreground = Mint;
-        levels.FontSize = 14;
+        InitializeBands();
+        Navigate(0);
         block.SelectionChanged += (_, _) => Configure();
         channel.SelectionChanged += (_, _) => LoadSetting();
         slot.SelectionChanged += (_, _) => LoadSetting();
-        apply.Click += (_, _) => Send();
-        download.Click += (_, _) =>
+        apply.Click += async (_, _) =>
         {
-            if (sample == null || !sample.Controls.Download(sample.Status.Preset)) return;
-            downloading = true;
-            edit.IsEnabled = false;
-            source.Text = "Reading current DSP settings…";
-            progress.Start();
+            if (read != null && page == 2) await FileAction(() => Commit(read()));
         };
+        download.Click += (_, _) => Download();
         xml.Click += async (_, _) => await OpenXml();
+        savedPreview.Click += async (_, _) => await OpenXml(previewLink);
         progress.Tick += (_, _) =>
         {
             if (downloading && sample != null) source.Text = $"Reading preset {sample.Status.Preset + 1}…  {sample.Controls.Progress}%";
@@ -93,14 +138,75 @@ public sealed class DspEditor : UserControl
         };
     }
 
+    private void Download()
+    {
+        if (sample == null || !sample.Controls.Download(sample.Status.Preset, pluginStore)) return;
+        liveEdits.IsChecked = false;
+        revision++;
+        downloading = true;
+        edit.IsEnabled = false;
+        source.Foreground = Soft;
+        source.Text = $"Reading Config {sample.Status.Preset + 1}…";
+        progress.Start();
+    }
+
+    private void Navigate(int index)
+    {
+        page = index;
+        inputs.IsVisible = page == 0;
+        outputs.IsVisible = page == 1;
+        detail.IsVisible = page == 2;
+        for (int i = 0; i < pages.Length; i++)
+            pages[i].Background = Brush.Parse(page == i ? "#FAFAFB" : "#BDBDC2");
+        if (sample != null && page != 2)
+        {
+            RefreshMixer();
+            LoadSetting();
+        }
+    }
+
+    private void OpenBlock(Type type, int index, int band, float? draft)
+    {
+        if (sample == null || sample.Controls.IsBusy) return;
+        changing = true;
+        block.SelectedIndex = Array.IndexOf(Types, type);
+        changing = false;
+        proposedGain = draft;
+        Configure(index, band);
+        Navigate(2);
+    }
+
+    private DspSetting? FindSetting(Type type, int channelIndex, int band)
+    {
+        if (imported != null) return imported.Find(type, channelIndex, band);
+        if (working != null) return working.Find(type, channelIndex, band);
+        if (sample == null) return null;
+        return sample.Controls.Configuration?.Find(type, channelIndex, band)
+            ?? sample.Controls.LastSetting(sample.Status.Preset, type, channelIndex, band)
+            ?? sample.Controls.PluginConfiguration?.Find(type, channelIndex, band);
+    }
+
+    private void RefreshMixer()
+    {
+        inputs.Refresh(FindSetting);
+        outputs.Refresh(FindSetting);
+    }
+
     public void Update(DeviceSnapshot next)
     {
         bool changed = sample?.Controls != next.Controls || sample.Status.Preset != next.Status.Preset;
         sample = next;
-        heading.Text = $"{next.Device.Model}   ·   Preset {next.Status.Preset + 1}   ·   {(next.IsDemo ? "Demo mode" : "USB live")}";
+        if (Offline) return;
         edit.IsVisible = next.Device.Is2x4Hd;
         if (changed)
         {
+            result.Text = "";
+            revision++;
+            unavailable = false;
+            previewLink = null;
+            pendingBaseline = null;
+            liveEdits.IsChecked = false;
+            working = next.IsDemo ? next.Controls.Configuration?.Copy(null) : null;
             bool interrupted = sending;
             imported = null;
             xml.Content = "Open preset XML…";
@@ -110,6 +216,8 @@ public sealed class DspEditor : UserControl
             sending = false;
             if (edit.IsVisible) Configure();
             else result.Text = "Signal processing requires a miniDSP 2x4 HD.";
+            if (!next.IsDemo && next.Device.Is2x4Hd) Download();
+            else if (next.IsDemo && Persist) _ = FileAction(LoadLocal);
             if (interrupted) Warn("Device or preset changed. Check the previous device before retrying.");
         }
         else if (downloading && !next.Controls.IsBusy)
@@ -118,13 +226,30 @@ public sealed class DspEditor : UserControl
             progress.Stop();
             if (next.Controls.Error != null)
             {
-                source.Foreground = Brush.Parse("#FFB686");
-                source.Text = next.Controls.Error + " Current fields unchanged.";
+                unavailable = true;
+                if (next.Controls.PreviewDeviceKey is { } key)
+                {
+                    var link = Path.Combine(AppContext.BaseDirectory, "Previews", $"2x4HD-{key}-Config{next.Status.Preset + 1}.txt");
+                    previewLink = File.Exists(link) ? link : null;
+                }
+                ShowSource();
+                if (imported == null && next.Controls.Configuration == null) LoadSetting();
+                if (imported != null || next.Controls.Configuration != null)
+                    Warn("Could not refresh from USB. The previous view is still displayed.");
             }
             else
             {
+                unavailable = false;
+                previewLink = null;
                 imported = null;
                 xml.Content = "Open preset XML…";
+                ShowSource();
+                LoadSetting();
+            }
+            if (!next.IsDemo && next.Controls.Serial != null) _ = FileAction(LoadLocal);
+            else if (next.IsDemo && next.Controls.Configuration != null)
+            {
+                working = next.Controls.Configuration.Copy(null);
                 ShowSource();
                 LoadSetting();
             }
@@ -133,57 +258,115 @@ public sealed class DspEditor : UserControl
         {
             progress.Stop();
             sending = false;
-            if (next.Controls.Error != null) Warn(next.Controls.Error);
+            var baseline = pendingBaseline;
+            pendingBaseline = null;
+            if (next.Controls.Error != null)
+            {
+                liveEdits.IsChecked = false;
+                Warn(next.Controls.Error + " Local copy retained. Check device settings.");
+            }
             else
             {
-                result.Foreground = Mint;
+                ShowSource();
+                result.Foreground = Success;
                 result.Text = next.IsDemo ? "Applied to the simulated preset." : "Device acknowledged the commands.";
-                note.Text = imported != null ? "XML preview · Selected block sent." : StoredNote();
+                note.Text = StoredNote();
+                if (baseline.HasValue && working?.PluginTimestamp != baseline) _ = FileAction(() => SaveBaseline(baseline.Value));
             }
         }
-        edit.IsEnabled = !sending && !downloading && !next.Controls.IsBusy;
-        levels.Text = next.Levels.Length == 6
-            ? $"IN   {next.Levels[0]:F1}   {next.Levels[1]:F1}      OUT   {string.Join("   ", next.Levels.Skip(2).Select(v => $"{v:F1}"))}   dBFS"
-            : "";
+        edit.IsEnabled = !fileBusy && !sending && !downloading && !next.Controls.IsBusy;
+        inputs.UpdateLevels(next.Levels);
+        outputs.UpdateLevels(next.Levels);
         if (Kind == typeof(Compressor) && Index >= 0 && Index < next.Compression.Length)
-            levels.Text += $"\nCompressor meter   {next.Compression[Index]:F1} dB";
+            levels.Text = $"Compressor meter   {next.Compression[Index]:F1} dB";
     }
 
     private void ShowSource()
     {
+        UpdateActions();
+        RefreshMixer();
         source.Foreground = Soft;
-        var config = imported ?? sample?.Controls.Configuration;
-        source.Text = imported != null ? $"XML preview · {imported.Count} blocks · Apply sends only the selected block" :
-            config == null ? "Download checks readable registers only. Full preset recovery may require XML." :
-            $"{(sample!.IsDemo ? "Demo" : "USB")} download · {config.Count} editable blocks" +
-            (config.RawCount == 0 ? "" : $" · {config.RawCount} coefficient sets") +
-            (config.Count < 104 ? " · Partial" : "");
+        var config = sample?.Controls.Configuration;
+        savedPreview.IsVisible = !Offline && previewLink != null && imported == null && config == null;
+        savedPreview.Content = $"Preview Config {sample!.Status.Preset + 1} XML";
+        if (imported != null)
+        {
+            source.Foreground = Brush.Parse("#734409");
+            source.Text = $"XML preview only   ·   {previewName}   ·   {imported.Count} blocks   ·   Unverified against device";
+        }
+        else if (working != null)
+        {
+            string mode = Offline ? "Offline" : sample.IsDemo ? "Demo" : "Local preset";
+            string state = Offline ? "Device controls disabled" : sample.IsDemo ? "Simulated device" :
+                StampMatches ? "Timestamp matched at load · USB values unverified" : "Timestamp mismatch or unknown · Check before sending";
+            source.Foreground = !Offline && !StampMatches ? Brush.Parse("#924315") : Soft;
+            source.Text = $"{mode}   ·   {Device}   ·   Config {Config+1}   ·   {working.Count} blocks   ·   {state}";
+        }
+        else if (sample.IsDemo)
+            source.Text = "Demo mode   ·   Simulated preset and session edits";
+        else if (sample.Controls.PluginConfiguration is { } local)
+        {
+            source.Foreground = Success;
+            source.Text = $"Local miniDSP plug-in   ·   Config {sample.Status.Preset + 1}   ·   Serial and timestamp matched at load" +
+                $"   ·   {local.Count} saved blocks   ·   Session edits unverified";
+        }
+        else if (config == null)
+        {
+            source.Text = unavailable
+                ? "Master controls and meters live   ·   DSP settings unavailable via USB   ·   No matching local preset   ·   Dashes mean unknown"
+                : "Checking USB preset…";
+            if (unavailable) source.Foreground = Brush.Parse("#82431D");
+        }
+        else
+            source.Text = $"USB snapshot   ·   {config.Count} editable blocks   ·   {config.RawCount} coefficient sets" +
+                (config.Count < 104 ? "   ·   Partial" : "") + "   ·   Session edits unverified";
     }
 
-    private async Task OpenXml()
+    private async Task OpenXml(string? link = null)
     {
         if (imported != null)
         {
             imported = null;
+            previewName = null;
             xml.Content = "Open preset XML…";
             ShowSource();
             LoadSetting();
             return;
         }
         var host = TopLevel.GetTopLevel(this);
-        var original = sample;
-        if (host == null || original == null) return;
+        if (host == null || sample == null) return;
+        int request = ++revision;
         try
         {
-            var files = await host.StorageProvider.OpenFilePickerAsync(new()
+            DspConfiguration config;
+            string name;
+            if (link == null)
             {
-                Title = "Open a 2x4 HD preset", FileTypeFilter = [new("miniDSP XML") { Patterns = ["*.xml"] }]
-            });
-            if (files.Count == 0) return;
-            await using var stream = await files[0].OpenReadAsync();
-            var config = await Task.Run(() => DspConfiguration.FromXml(stream));
-            if (sample?.Controls != original.Controls || sample.Status.Preset != original.Status.Preset) return;
+                var files = await host.StorageProvider.OpenFilePickerAsync(new()
+                {
+                    Title = "Open a 2x4 HD preset", FileTypeFilter = [new("miniDSP XML") { Patterns = ["*.xml"] }]
+                });
+                if (files.Count == 0 || request != revision) return;
+                name = files[0].Name;
+                await using var stream = await files[0].OpenReadAsync();
+                config = await Task.Run(() => DspConfiguration.FromXml(stream));
+            }
+            else
+            {
+                var path = (await File.ReadAllTextAsync(link)).Trim();
+                if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\") || path.StartsWith("//") ||
+                    !string.Equals(Path.GetExtension(path), ".xml", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException();
+                name = Path.GetFileName(path);
+                config = await Task.Run(() =>
+                {
+                    using var stream = File.OpenRead(path);
+                    return DspConfiguration.FromXml(stream);
+                });
+            }
+            if (request != revision) return;
             imported = config;
+            previewName = name;
             xml.Content = "Close XML preview";
             ShowSource();
             LoadSetting();
@@ -191,26 +374,25 @@ public sealed class DspEditor : UserControl
         catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException or FormatException or
             OverflowException or System.Xml.XmlException or UnauthorizedAccessException)
         {
-            source.Foreground = Brush.Parse("#FFB686");
-            source.Text = "Could not open this 2x4 HD preset. Check the XML format.";
+            if (request == revision) Warn("Could not open the saved 2x4 HD preset. Check the path and XML format.");
         }
     }
 
-    private void Configure()
+    private void Configure(int? target = null, int band = 0)
     {
-        if (sample == null || block.SelectedIndex < 0) return;
+        if (changing || sample == null || block.SelectedIndex < 0) return;
         changing = true;
         int prior = channel.SelectedItem is string name ? Array.IndexOf(Outputs, name) : -1;
         string[] names = Kind == typeof(Route) ? Inputs :
             Kind == typeof(Gain) || Kind == typeof(Mute) || Kind == typeof(Peq) ? [.. Inputs, .. Outputs] : Outputs;
         channel.ItemsSource = names;
-        channel.SelectedIndex = prior >= 0 && names.Length >= 4 ? prior + names.Length - 4 : 0;
+        channel.SelectedIndex = target ?? (prior >= 0 && names.Length >= 4 ? prior + names.Length - 4 : 0);
         string[] slots = Kind == typeof(Route) ? Outputs :
             Kind == typeof(Peq) ? Enumerable.Range(1, 10).Select(i => $"Band {i}").ToArray() :
             Kind == typeof(Crossover) ? ["High-pass", "Low-pass"] : [];
         slot.ItemsSource = slots;
-        slot.IsVisible = slots.Length > 0;
-        slot.SelectedIndex = slots.Length > 0 ? 0 : -1;
+        slot.IsVisible = slots.Length > 0 && Kind != typeof(Peq);
+        slot.SelectedIndex = slots.Length > 0 ? band : -1;
         changing = false;
         LoadSetting();
     }
@@ -223,10 +405,15 @@ public sealed class DspEditor : UserControl
         if (changing || sample == null || Index < 0 || block.SelectedIndex < 0) return;
         form.Children.Clear();
         result.Text = "";
-        var config = imported ?? sample.Controls.Configuration;
+        var config = imported ?? working ?? sample.Controls.Configuration;
         var loaded = config?.Find(Kind, Index, Slot);
-        var saved = loaded ?? sample.Controls.LastSetting(sample.Status.Preset, Kind, Index, Slot);
-        apply.IsVisible = true;
+        var saved = FindSetting(Kind, Index, Slot);
+        heading.Text = Kind == typeof(Peq) ? $"PARAMETRIC EQUALIZER   /   {channel.SelectedItem}".ToUpperInvariant()
+            : $"{block.SelectedItem}   /   {channel.SelectedItem}";
+        bands.IsVisible = Kind == typeof(Peq);
+        if (bands.IsVisible) SelectBand();
+        coefficients = null;
+        apply.IsVisible = imported == null && working != null;
         if (!replacement && config?.Raw(Kind, Index, Slot) is { } raw)
         {
             note.Text = "Raw USB coefficients · Original design and bypass state unavailable.";
@@ -244,14 +431,23 @@ public sealed class DspEditor : UserControl
         }
         note.Text = loaded != null ? imported != null ? "XML values · Apply writes this block only." :
             sample.IsDemo ? "Read from the simulated device." : "Read from USB registers · 96 kHz profile." :
-            saved != null ? StoredNote() : sample.IsDemo ? "Demo preset defaults" :
+            saved != null && ReferenceEquals(saved, sample.Controls.PluginConfiguration?.Find(Kind, Index, Slot))
+                ? "Local plug-in setting. Apply sends this block to USB." :
+            saved != null ? StoredNote() : imported != null ? "Missing from XML. Starting values only." : sample.IsDemo ? "Demo preset defaults" :
             "Not downloaded · Starting values only. Apply writes this block to USB.";
-        apply.Content = sample.IsDemo ? "Apply to demo" : "Apply to USB device";
+        if (imported != null) note.Text = "Preview only. Import into the local slot to edit.";
+        else if (Offline) note.Text = "Offline · Save updates only this local slot.";
+        else if (working != null) note.Text = "Apply saves locally and sends this block only.";
+        else note.Text = "Import a complete XML or choose Edit offline to create a preset.";
+        if (liveEdits.IsChecked == true) note.Text = "Live edits on · Enter, slider release and switches send this block immediately.";
+        apply.Content = Offline ? "Save locally" : sample.IsDemo ? "Apply to demo" : "Apply to USB device";
         plot.IsVisible = Kind == typeof(Peq) || Kind == typeof(Crossover) || Kind == typeof(Fir);
         read = null;
         if (Kind == typeof(Gain))
         {
-            var gain = Number("Channel gain (dB)   −72 to +12", (saved as Gain)?.Db ?? 0);
+            var gain = Number("Channel gain (dB)   −72 to +12", proposedGain ?? (saved as Gain)?.Db ?? 0);
+            if (proposedGain != null && !Offline && working != null && imported == null) note.Text = "Gain preview · Apply to send this value.";
+            proposedGain = null;
             read = () => new Gain(Index, gain());
         }
         else if (Kind == typeof(Mute))
@@ -280,15 +476,7 @@ public sealed class DspEditor : UserControl
         }
         else if (Kind == typeof(Peq))
         {
-            var s = saved as Peq;
-            var enabled = Toggle("Enable band", s?.Enabled ?? false);
-            var shape = Select(["Peak", "Low shelf", "High shelf", "Notch"], (int)(s?.Shape ?? EqShape.Peak));
-            form.Children.Add(shape);
-            var hz = Number("Frequency (Hz)", s?.Hz ?? 1000);
-            var db = Number("Gain (dB)   ·   ignored for notch", s?.Db ?? 0);
-            var q = Number("Q", s?.Q ?? 0.7071f);
-            read = () => new Peq(Index, Slot, (EqShape)shape.SelectedIndex, hz(), db(), q(), enabled());
-            shape.SelectionChanged += (_, _) => Preview();
+            BuildEqualizer(saved as Peq);
         }
         else if (Kind == typeof(Crossover))
         {
@@ -299,12 +487,13 @@ public sealed class DspEditor : UserControl
             form.Children.Add(slope);
             var hz = Number("Cutoff (Hz)", s?.Hz ?? 80);
             read = () => new Crossover(Index, Slot == 0, hz(), (Slope)slope.SelectedIndex, enabled());
-            slope.SelectionChanged += (_, _) => Preview();
+            slope.SelectionChanged += async (_, _) => { Preview(); await LiveEdit(); };
         }
         else if (Kind == typeof(Compressor))
         {
             var s = saved as Compressor;
             var enabled = Toggle("Enable compressor", s?.Enabled ?? false);
+            form.Children.Add(levels);
             var threshold = Number("Threshold (dBFS)", s?.Threshold ?? -20);
             var ratio = Number("Ratio (x:1)", s?.Ratio ?? 2);
             var attack = Number("Attack (ms)", s?.Attack ?? 10);
@@ -362,34 +551,16 @@ public sealed class DspEditor : UserControl
         {
             var setting = read();
             _ = setting.Commands();
-            plot.Show(setting);
+            if (setting is Peq eq) PreviewEqualizer(eq);
+            else plot.Show(setting);
         }
-        catch (ArgumentException) { plot.Show(null); }
-    }
-
-    private void Send()
-    {
-        if (sample == null || read == null || sending) return;
-        try
-        {
-            if (!sample.Controls.SubmitDsp(sample.Status.Preset, read()))
-            {
-                Warn("Device busy or no longer connected.");
-                return;
-            }
-            sending = true;
-            edit.IsEnabled = false;
-            result.Foreground = Soft;
-            result.Text = "Sending…";
-            progress.Start();
-        }
-        catch (ArgumentException e) { Warn(e.Message); }
+        catch (ArgumentException) { plot.Show(null); if (coefficients != null) coefficients.Text = ""; }
     }
 
     private void Warn(string text)
     {
         result.Text = text;
-        result.Foreground = Brush.Parse("#FFB686");
+        result.Foreground = Brush.Parse("#9E2D17");
     }
 
     private Func<float> Number(string label, float initial)
@@ -410,6 +581,7 @@ public sealed class DspEditor : UserControl
         var check = new CheckBox { Content = label, IsChecked = initial };
         form.Children.Add(check);
         check.IsCheckedChanged += (_, _) => Preview();
+        check.Click += async (_, _) => await LiveEdit();
         return () => check.IsChecked == true;
     }
 
@@ -420,7 +592,7 @@ public sealed class DspEditor : UserControl
 
     private static TextBlock Label(string text, int size = 14) => new()
     {
-        Text = text, FontSize = size, Foreground = size > 16 ? Brushes.White : Soft,
+        Text = text, FontSize = size, Foreground = Soft,
         VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap
     };
 }

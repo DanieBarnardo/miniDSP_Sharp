@@ -480,3 +480,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Distributable Windows installer
+!/Installer/DansMiniDSP-*-win-x64.msi

@@ -1,65 +1,171 @@
-# MiniDSPSharp
+# Dan's miniDSP
 
-A native C# port of [minidsp-rs](https://github.com/mrene/minidsp-rs) with an Avalonia desktop app. Requires the .NET 10 SDK. No Rust toolchain is needed.
+![Dan's miniDSP logo](src/MiniDSPSharp.Desktop/Assets/DansMiniDSP-Logo.png)
 
-## Run locally
+Control a miniDSP over USB, edit a 2x4 HD preset offline, or practise with a simulated device. This independent C# desktop app builds on **[Mathieu Rene](https://github.com/mrene)'s original [minidsp-rs](https://github.com/mrene/minidsp-rs) project**. See [Credits and licence](#credits-and-licence) for the original source and the work adapted here.
+
+[Start here](#start-here) · [Routing](#route-an-input) · [EQ](#try-a-parametric-eq-cut) · [Outputs](#adjust-an-output) · [Presets](#manage-presets) · [Troubleshooting](#troubleshooting)
+
+## Install on Windows x64
+
+**[DansMiniDSP-1.0.0-win-x64.msi](Installer/DansMiniDSP-1.0.0-win-x64.msi)** · 44.5 MiB · [SHA-256 checksum](Installer/DansMiniDSP-1.0.0-win-x64.msi.sha256)
+
+1. Download the MSI using **Download raw file** on GitHub. The package is unsigned. Check the source and compare `Get-FileHash .\DansMiniDSP-1.0.0-win-x64.msi` with the checksum before running it.
+2. Close any running copy and double-click the MSI. It installs for the current user under `%LOCALAPPDATA%\Programs\DansMiniDSP` and includes a private .NET 10.0.16 runtime. No SDK or separate runtime installation is needed.
+3. In the Start menu, choose **Dan's miniDSP Demo** to practise without USB or **Dan's miniDSP** for automatic device discovery.
+
+To remove the application, use **Settings → Apps → Installed apps**. Preset XML and backups live separately under `%LOCALAPPDATA%\MiniDSPSharp\Presets`.
+
+## Start here
+
+The screenshots use **Demo mode**. You can follow along without connecting a processor or playing audio.
+
+1. Launch **Dan's miniDSP Demo** from Start. For an unpacked build, open PowerShell in the application folder and run `.\MiniDSPSharp.Desktop.exe --demo`. If you have the source code, follow [Build from source](#build-from-source).
+2. Look for **Simulation only · USB discovery disabled** in the top bar. The simulated 2x4 HD starts on **Config 1** with **Toslink** selected. The moving meters use a generated signal.
+3. Try the [EQ example](#try-a-parametric-eq-cut). When you're ready to connect hardware, close the app and start `MiniDSPSharp.Desktop.exe` without `--demo`.
+
+> **Before using USB** — Keep an independent copy of your calibration XML. The app can read master status and meters even when it cannot recover the filters stored on the processor. **Export XML** saves the displayed preset. It cannot back up unknown hardware values.
+
+### Connect a processor
+
+Connect the miniDSP by USB and start the app normally. It selects the first responsive miniDSP. If it finds none, it starts in Demo mode and retries roughly every three seconds. **This automatic Demo mode can switch to USB live.** Use `--demo` to keep USB discovery disabled.
+
+Check two places before editing. The top-right badge tells you where the master controls and meters come from. The line below the tabs tells you which preset data you are editing. **USB live** and a local copy of the filters can appear together.
+
+The DSP editor supports the **96 kHz miniDSP 2x4 HD** (hardware ID 10, DSP version 100). Check the sample rate before writing. The 48 kHz variant is unsupported. DDRC-24, Flex, Flex HTx and SHD profiles support master controls. Unknown profiles stay read-only.
+
+| Control | What happens when you use it |
+| --- | --- |
+| **Config 1–4** | Immediately selects a preset on the connected or simulated device. Use **Edit offline** to inspect another local slot without switching hardware. |
+| **Input source** | Switches immediately between Analog, Toslink and USB on the 2x4 HD. |
+| **Master Volume** | **−** and **+** change volume immediately in 0.5 dB steps. Dragging the slider previews a value until you press **Set**. |
+| **Mute** in the top bar | Toggles master mute immediately. The input meters can still show a signal while the outputs are muted. |
+| **Refresh** | Retries the read for the active preset. It sends no settings. Save your changes first because refreshing can discard drafts. |
+
+## Route an input
+
+![Inputs and Routing in Demo mode. Input 1 feeds Outputs 1 and 3. Input 2 feeds Outputs 2 and 4.](Documents/Inputs-Routing.png)
+
+Read the matrix by row. In the screenshot, Input 1 reaches Outputs 1 and 3 at **0 dB** (unchanged level). **Off** means the route is disabled. A dash means the value is unknown.
+
+1. In **Inputs & Routing**, click the **Off** cell where **Input 2** meets **Output 3**.
+2. In **Signal processing**, check **Route input to output** and enter the mixing gain. This adjusts only that connection.
+3. Choose **Apply to demo** and return to **Inputs & Routing**. The cell now shows the gain. To undo the example, reopen the cell, clear the checkbox and apply again.
+
+For a whole channel, drag its fader. An asterisk marks the draft. Click the gain value beneath the meter to review and apply it. The channel **Mute** button also opens the editor. Meter readings are in dBFS, while the gain buttons show the adjustment in dB.
+
+## Try a parametric EQ cut
+
+Leave **Live edits** off while following this example. The settings below demonstrate the controls on the simulator.
+
+1. Under **Input 2**, select **PEQ**, then choose **EQ7** from the ten coloured bands.
+2. Choose **Peak** and clear **Bypass**. Enter **1000 Hz**, **−6 dB** and **Q 0.7071**.
+3. Check the orange curve for a dip around 1 kHz. Select **Advanced** to inspect the calculated biquad coefficients.
+4. Click **Apply to demo** to send the band to the simulator. The simulator does not process PC audio. To remove the cut, tick **Bypass** and apply again.
+
+![Input 2 with EQ7 selected and a 6 dB cut at 1 kHz. The orange curve dips at the selected frequency.](Documents/Parametric-EQ.png)
+
+Each input and output has ten bands. Higher Q makes a peak filter narrower. Other shapes include low shelf, high shelf and notch. The graph combines the current draft with the known enabled bands for that channel. It omits unknown bands and does not measure the room. Changing blocks or presets discards unapplied edits.
+
+## Adjust an output
+
+![Four output strips with gain, PEQ, HPF, LPF, Delay, Polarity, Comp, FIR and Mute controls.](Documents/Outputs.png)
+
+Open **Outputs** and use the buttons beneath the desired meter. Check the output number at the top of **Signal processing** before applying an edit.
+
+| Button | Use it to |
+| --- | --- |
+| **HPF** / **LPF** | Attenuate frequencies below / above a cutoff. Each output has independent high-pass and low-pass filters. |
+| **Delay** / **Polarity** | Set 0–80 ms of delay rounded to the nearest sample, or invert the signal. These changes may leave the meter level unchanged. |
+| **Comp** | Set threshold, ratio, attack and release and watch the compressor meter. |
+| **FIR** | Paste or load decimal coefficients and preview the filter. Use 6–2,048 taps per output and up to 4,096 across all four. Bypassed filters retain their allocation. |
+
+### Preview a crossover
+
+On **Output 1**, select **HPF**, tick **Enable crossover**, choose **Linkwitz-Riley 24 dB/oct** and enter **80 Hz**. The curve shows attenuation below 80 Hz. This example illustrates a high-pass filter on the simulator. Choose the cutoff and slope appropriate to your speakers before applying any hardware changes.
+
+![Output 1 high-pass crossover preview at 80 Hz with a 24 dB per octave Linkwitz-Riley slope.](Documents/Crossover.png)
+
+The crossover editor also offers Butterworth 12 or 24 dB/oct and Linkwitz-Riley 48 dB/oct. Crossover and FIR previews show the selected block alone. For FIR, separate values with spaces, commas or semicolons. A six-tap identity filter is `1 0 0 0 0 0`. See the [2x4 HD FIR manual](https://docs.minidsp.com/product-manuals/2x4-hd/dsp-reference/fir-filtering.html).
+
+## Manage presets
+
+A **block** is one editable setting, such as a single EQ band or one route. A **slot** is a whole preset, Config 1–4. The app keeps a working XML file for each slot you use, grouped by device serial number. Demo files are separate.
+
+### Open, edit and export a saved preset
+
+1. Choose **Edit offline**, pick a known device and Config, then confirm. Device controls are disabled. An empty slot starts with muted outputs.
+2. Choose **Open XML** and select a legacy 2x4 HD XML file. Inspect the filename and block count. **Close XML preview** returns to your previous settings.
+3. To keep the preview, select **Import into slot** and confirm the destination. This replaces the local copy only. Import requires all 104 supported blocks. Partial files are preview-only.
+4. Make an edit and choose **Save locally** for each block. Select **Export XML** to save a separate legacy XML file. Exports use a timestamp of zero.
+5. Choose **Return online**. The editor follows the active device and slot again. Your saved changes remain local until you send them.
+
+### Send one change or a complete preset
+
+| Action | Scope |
+| --- | --- |
+| **Apply to USB device** | Saves locally, then sends the selected block. Applying a bypass alone leaves the existing coefficients in place. |
+| **Live edits** | Opt-in immediate updates. Press Enter in a numeric field, release a PEQ slider, toggle a processing checkbox or change a filter type to send that block. Use Apply for FIR text. |
+| **Sync to demo** | Sends the complete local copy to the simulator. The simulated processor resets at startup. Saved Demo files persist. |
+| **Synchronize to device** | Overwrites all 104 supported blocks in the active hardware slot, including parameter values for bypassed blocks. |
+
+> **Full USB sync can overwrite a calibration.** Physical writes are still awaiting hardware verification. Test the workflow with **Sync to demo** first.
+
+For a full USB transfer, check the serial number and active Config against the intended local copy. Mute the master, choose **Synchronize to device**, review the warning and confirm. Keep the master muted while checking the result. If interrupted, assume the slot may be partly updated. The app does not automatically retry writes.
+
+A different or unknown local timestamp triggers a warning. A missing device timestamp blocks DSP writes. The app checks the timestamp before writing and the active slot between blocks. A matching timestamp or a device acknowledgement cannot verify individual filter values.
+
+### Restore a local backup
+
+In Windows Explorer, open `%LOCALAPPDATA%\MiniDSPSharp\Presets`. Each device folder contains working files such as `Config1.xml` and a **Backups** folder. Each replacement preserves the previous file with a UTC timestamp. Choose **Edit offline** for the intended device and slot, use **Open XML** to inspect a backup, then **Import into slot**. Restoring a file does not change hardware.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| The app stays in Demo mode | Check that you started without `--demo`. Close competing controllers, check the USB cable and access permissions, then allow a few seconds for discovery. |
+| USB is live but filters show dashes | On the tested 2x4 HD with firmware 1.17, master status and meters worked while DSP register reads returned zeros. Check the source line. Use **Open XML** if you have a saved export. |
+| The official plug-in and this app show different settings | Existing working files take priority. Export a backup, preview the desired XML and deliberately reimport it. Avoid editing in both apps at once. |
+| A filter shows only coefficients | Raw coefficients permit a response preview. The original design and bypass state remain unknown. |
+| A write failed | The local file may already contain the edit. Check the active preset and mute state before retrying. For FIR, check tap allocation as well. |
+
+<details>
+<summary>How automatic preset lookup works</summary>
+
+The app attempts a read at connection and when the active preset changes. If it cannot read usable DSP registers, it checks `Documents/miniDSP/MiniDSP-2x4-HD/setting/<decimal short serial>/settingN.xml`, including OneDrive Documents on Windows. The slot and serial folder must match, and the file timestamp must match the device before and after loading. Generic files are ignored. The app leaves the official files and device timestamp unchanged.
+
+If no matching settings are available, an optional **Preview Config N XML** shortcut reads `Previews/2x4HD-XXXX-ConfigN.txt` beside the executable. Use four uppercase hexadecimal digits for the raw short serial in wire order and 1–4 for N. Put the absolute path to the XML inside the text file. Keep shortcuts out of Git. They select a reference file without verifying its contents.
+
+See the [miniDSP manual](https://docs.minidsp.com/product-manuals/2x4-hd/device-console.html) and [upstream CLI notes](https://github.com/mrene/minidsp-rs/blob/8e987f9d16c580482eda1b52692b3238c18d7ab8/docs/src/cli/index.md).
+
+</details>
+
+## Build from source
+
+Install the .NET 10 SDK. Run these commands in PowerShell from the repository root. No Rust toolchain is required.
 
 ```powershell
 dotnet build MiniDSPSharp.slnx -c Release
-dotnet test MiniDSPSharp.slnx -c Release --no-build
-dotnet run --project src/MiniDSPSharp.Desktop -c Release
+dotnet run --project src/MiniDSPSharp.Desktop -c Release --no-build -- --demo
 ```
 
-The desktop app automatically scans USB HID interfaces and monitors the first responsive miniDSP. Startup and monitoring only read device settings. The 2x4 HD, DDRC-24, Flex, Flex HTx and SHD profiles expose master controls. Unknown profiles stay read-only. The 2x4 HD also has two input and four output meters. Master status refreshes roughly twice a second and meters up to ten times a second.
+For normal USB discovery, run `dotnet run --project src/MiniDSPSharp.Desktop -c Release --no-build`. The Windows executable is `src\MiniDSPSharp.Desktop\bin\Release\net10.0\MiniDSPSharp.Desktop.exe`.
 
-If no usable device is found, **Demo mode** simulates a 2x4 HD with moving meters, preset 1, Toslink, –39.5 dB and unmuted audio. USB discovery retries about every three seconds. Connecting hardware switches to **USB live** automatically. A failed read closes the session and triggers fallback. If the interface stays unavailable, close any competing controller and check USB permissions.
+<details>
+<summary>Tests, packaging, API and port details</summary>
 
-### Master controls
+To rebuild the [Windows installer](Installer/Build.ps1), run `dotnet restore MiniDSPSharp.slnx` followed by `pwsh -File .\Installer\Build.ps1` on Windows x64 with the .NET 10 x64 SDK. The script uses Windows Installer and MakeCab, stages files under `obj`, and writes the MSI and SHA-256 file to `Installer`. Rebuild when updating the private runtime.
 
-For a simulation that never connects to USB, run `dotnet run --project src/MiniDSPSharp.Desktop -c Release -- --demo`.
+```powershell
+dotnet test MiniDSPSharp.slnx -c Release --no-build
+dotnet run --project src/MiniDSPSharp.Desktop -c Release --no-build -- --demo --smoke-test
+```
 
-- **Volume** — use + or − for an immediate 0.5 dB step. The slider previews a level until you press **Set**. The large number shows the last reported volume.
-- **Mute** — toggle mute without changing the volume. In the simulator, mute silences the four output meters while the two inputs stay active.
-- **Input** — choose an input to switch immediately. The 2x4 HD offers Analog, Toslink and USB.
-- **Preset** — select one of four presets to load it immediately. Demo mode changes the simulated output levels and retains the selected settings for the session.
+The desktop smoke test exits after three samples. The commands above use simulation and require no hardware. The [project checklist](Documents/ToDo.md) tracks hardware verification. The [desktop assets](src/MiniDSPSharp.Desktop/Assets) include the vector logo and Windows icons.
 
-The highlighted choices reflect device readback. Only one action is sent at a time. If the device acknowledges a change before it takes effect, the monitor polls for confirmation without repeating the write. Unconfirmed changes display a warning. Pending changes are discarded on a connection switch.
+Run `dotnet run --project src/MiniDSPSharp.Api` for the API host. Its only route is [GET /health](http://localhost:5203/health). Append `-- --smoke-test` to run a startup check.
 
-### Downloading the active preset
-
-In **Signal processing**, click **Download active preset** to replace the editor fields with a fresh read of the current preset. This operation never writes settings or switches presets. A successful refresh discards unapplied edits. If the active preset changes mid-read the snapshot is discarded.
-
-- **Demo** reads its bank on connection, on preset changes and on request. All 104 supported blocks are available. The simulator retains filter design metadata alongside its register values.
-- **USB** uses the upstream float-dump command to check whether the 96 kHz 2x4 HD exposes usable DSP registers. This experimental probe has only been verified with simulated responses. The [miniDSP manual](https://docs.minidsp.com/product-manuals/2x4-hd/device-console.html) and [upstream CLI notes](https://github.com/mrene/minidsp-rs/blob/8e987f9d16c580482eda1b52692b3238c18d7ab8/docs/src/cli/index.md) describe limits on reading back existing settings. A device may expose only master status and meters. The app reports unavailable or partial downloads. Raw PEQ and crossover coefficients are displayed with their calculated response. They do not establish bypass state or the original filter design.
-- **Open preset XML** previews a saved legacy 2x4 HD XML file (setting format, DSP version 100). This is a separate source and may differ from the active device. Supported fields populate the editor. Close the preview to return to the session. Opening a file sends nothing to the device. Apply sends only the selected block.
-
-The editor labels downloaded values, local edits, XML values and starting values separately. A download is a snapshot and does not track subsequent edits made in other applications. Keep the original preset file as your backup.
-
-### Signal processing
-
-Open **Signal processing** and select a block, channel and (where shown) route, band or crossover group. Edit the fields and choose **Apply to demo** or **Apply to USB device**. Switching blocks or presets discards unapplied edits. A filter's preview shows that block alone, including when bypassed. Unchecking Enable and applying bypasses the block without reprogramming its coefficients.
-
-| Block | Controls |
-| --- | --- |
-| Channel gain and mute | Independent gain and mute edits on two inputs and four outputs |
-| Routing | Eight input-to-output pairs, each with enable and mixing gain |
-| Delay and polarity | Output delay from 0 to 80 ms in sample increments and polarity inversion |
-| Parametric EQ | Ten bands per channel, peak, low shelf, high shelf or notch, frequency, Q, gain and bypass |
-| Crossover | Independent output high-pass and low-pass, Butterworth 12/24 or Linkwitz-Riley 24/48 dB per octave |
-| Compressor | Threshold, ratio, attack, release, bypass and live compressor meter per output |
-| FIR | Import or paste text coefficients, preview, upload and bypass per output |
-
-The editor targets the **96 kHz miniDSP 2x4 HD** profile (hardware ID 10, DSP version 100). Check the sample rate before writing to USB. The 48 kHz variant is unsupported. For FIR, use plain decimal numbers with a decimal point, separated by whitespace, commas or semicolons. A six-tap identity filter is `1 0 0 0 0 0`. The [2x4 HD FIR manual](https://docs.minidsp.com/product-manuals/2x4-hd/dsp-reference/fir-filtering.html) specifies 6–2,048 taps per output and 4,096 shared. Bypassing a filter retains its allocation.
-
-Demo mode evaluates a synthetic multitone signal through the programmed blocks. It models level and phase, including compressor envelope timing. Delay and polarity can change phase without changing the level meters. It does not process PC audio. The four demo presets retain independent DSP settings until the app closes.
-
-**USB limitations** — Until a register download succeeds, the editor uses starting values and session edits. Settings unavailable from USB still require an independent source such as a saved XML preset. The monitor checks the preset before writing and validates acknowledgements. An interrupted transfer may leave partial changes. FIR loading writes a tap count before the device reports capacity. If capacity is insufficient the app ends the transfer and requests FIR bypass. Check the mute state and tap allocation after any failed upload. Use a backup of your hardware configuration for initial verification.
-
-The desktop smoke test probes local USB and exits after three samples. The xUnit suite uses simulated USB reports and needs no hardware.
-
-Run `dotnet run --project src/MiniDSPSharp.Api` for the API host. The only route is [GET /health](http://localhost:5203/health). Append `-- --smoke-test` to either run command for a self-terminating startup check.
-
-## Port progress
+### Port progress
 
 | Project | Current scope |
 | --- | --- |
@@ -74,8 +180,14 @@ Commands encode payloads. `Packet.Frame` adds length and checksum. The transport
 
 The C# port rejects incomplete float values and invalid read sizes. Volume writes require half-decibel steps from –127 to 0 dB to avoid silently changing the requested level. Individual firmware versions may impose narrower limits.
 
-Physical USB communication still needs verification with a miniDSP. Compare the reported firmware, source, preset, mute, volume and channel levels against the device, then unplug and reconnect it to check both mode changes.
+Physical USB discovery, firmware identification, master status, six meter reads and automatic loading of 104 saved blocks for one active preset were exercised on firmware 1.17. Independent meter comparisons, unplug/reconnect tests and physical writes remain open.
 
-## Attribution
+</details>
 
-Adapted from Mathieu Rene's [minidsp-rs at 8e987f9](https://github.com/mrene/minidsp-rs/tree/8e987f9d16c580482eda1b52692b3238c18d7ab8), particularly protocol/src/packet.rs, commands.rs, eeprom.rs, source.rs, device/probe.rs, device/m2x4hd.rs, minidsp/src/transport/hid and minidsp/src/lib.rs. The port rewrites the selected Rust functionality in C# and adds typed validation, a desktop demo and .NET tests. See the [Apache 2.0 licence](LICENSE).
+## Credits and licence
+
+Thank you to **[Mathieu Rene (@mrene)](https://github.com/mrene)**, the original author of **[minidsp-rs](https://github.com/mrene/minidsp-rs)**, and to its contributors. Their work on the miniDSP protocol, USB HID transport and device profiles made this C# port possible.
+
+Dan's miniDSP adapts [upstream revision 8e987f9](https://github.com/mrene/minidsp-rs/tree/8e987f9d16c580482eda1b52692b3238c18d7ab8), particularly `protocol/src/packet.rs`, `commands.rs`, `eeprom.rs`, `source.rs`, `device/probe.rs`, `device/m2x4hd.rs`, `minidsp/src/transport/hid` and `minidsp/src/lib.rs`. This project adds the Avalonia desktop interface, local preset management, simulation and .NET tests.
+
+See the [Apache License 2.0](LICENSE).

@@ -9,9 +9,6 @@ public sealed class StatusViewModel : INotifyPropertyChanged
     public event Action<DeviceSnapshot>? Sampled;
     public DeviceSnapshot? Snapshot => current;
     public event PropertyChangedEventHandler? PropertyChanged;
-    public Meter[] Meters { get; } = [new("Input 1"), new("Input 2"), new("Output 1"),
-        new("Output 2"), new("Output 3"), new("Output 4")];
-
     public string Model => current?.Device.Model ?? "Searching for miniDSP…";
     public string Mode => current == null ? "Scanning" : current.IsDemo ? "Demo mode" : "USB live";
     public string Firmware => current is { Device: var d }
@@ -22,7 +19,7 @@ public sealed class StatusViewModel : INotifyPropertyChanged
     public bool Supported => current?.Device.CanControl == true;
     public string Message => waiting ? "Waiting for device confirmation…" :
         current?.Message ?? "Checking USB interfaces…";
-    public string Volume => current == null ? "—" : $"{current.Status.VolumeDb:F1} dB";
+    public string Volume => current == null ? "—" : $"{(current.Status.VolumeDb == 0 ? 0 : current.Status.VolumeDb):F1} dB";
     public string Mute => current?.Status.Muted == true ? "Unmute" : "Mute";
     public bool Muted => current?.Status.Muted == true;
     public string Summary => current == null ? "" :
@@ -83,15 +80,12 @@ public sealed class StatusViewModel : INotifyPropertyChanged
                     Submit(c => c.SelectSource((byte)index));
             })).ToArray();
         Presets = Enumerable.Range(0, 4).Select(index =>
-            new Choice($"Preset {index + 1}", index == sample.Status.Preset, () =>
+            new Choice($"Config {index + 1}", index == sample.Status.Preset, () =>
             {
                 if (current?.Controls == sample.Controls)
                     Submit(c => c.SelectPreset((byte)index));
             })).ToArray();
     }
-
-    public bool HasMeters => current?.Levels.Length == 6;
-    public string MeterTitle => HasMeters ? "Channel levels" : current == null ? "" : "Meters unavailable for this model";
 
     public void Update(DeviceSnapshot next)
     {
@@ -110,8 +104,6 @@ public sealed class StatusViewModel : INotifyPropertyChanged
         }
         if (changed) PropertyChanged?.Invoke(this, new(null));
         Sampled?.Invoke(next);
-        if (HasMeters)
-            for (int i = 0; i < Meters.Length; i++) Meters[i].Update(next.Levels[i]);
     }
 }
 
@@ -122,20 +114,5 @@ public sealed class Choice(string label, bool selected, Action select)
     public void Choose()
     {
         if (!selected) select();
-    }
-}
-
-public sealed class Meter(string name) : INotifyPropertyChanged
-{
-    public event PropertyChangedEventHandler? PropertyChanged;
-    public string Name => name;
-    public double Position { get; private set; }
-    public string Reading { get; private set; } = "—";
-
-    public void Update(float db)
-    {
-        Position = float.IsFinite(db) ? Math.Clamp(db + 90, 0, 90) : 0;
-        Reading = float.IsFinite(db) ? $"{db:F1}" : "—";
-        PropertyChanged?.Invoke(this, new(null));
     }
 }

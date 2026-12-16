@@ -1,8 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <ApplicationIcon>Assets/DansMiniDSP.ico</ApplicationIcon>
+    <Product>Dan's miniDSP</Product>
+    <AssemblyTitle>Dan's miniDSP</AssemblyTitle>
   </PropertyGroup>
   <ItemGroup>
+    <AvaloniaResource Include="Assets/*.png" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
   </ItemGroup>

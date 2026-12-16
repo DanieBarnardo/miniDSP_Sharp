@@ -8,6 +8,7 @@ public partial class StatusView : UserControl
     public StatusView()
     {
         InitializeComponent();
+        Editor.OfflineChanged += offline => DevicePanel.IsEnabled = !offline;
         DataContextChanged += (_, _) =>
         {
             if (model != null) model.Sampled -= Editor.Update;
