@@ -5,7 +5,7 @@ namespace MiniDSPSharp.Core;
 
 public sealed class MiniDspClient(IPacketTransport transport, bool verifyChecksum = false)
 {
-    internal DemoDsp? Simulator => (transport as DemoTransport)?.ActiveBank;
+    internal IDemoDsp? Simulator => (transport as DemoTransport)?.ActiveBank;
 
     public async ValueTask<Response> SendAsync(Command command, CancellationToken cancellationToken = default)
     {

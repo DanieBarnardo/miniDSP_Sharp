@@ -6,11 +6,12 @@ using static MiniDSPSharp.Protocol.DspCommand;
 
 namespace MiniDSPSharp.Core;
 
-// Channel indices 0–1 are inputs and 2–5 are outputs. Output-only settings use 0–3.
+// Channels index inputs first, then outputs. Output-only settings start at zero.
+// Parameterless Commands() is the original 2x4 HD implementation.
 public abstract record DspSetting(int Index, int Slot = 0)
 {
     public abstract IReadOnlyList<Command> Commands();
-    protected static void Range(double number, double min, double max, string name)
+    protected internal static void Range(double number, double min, double max, string name)
     {
         if (!double.IsFinite(number) || number < min || number > max)
             throw new ArgumentException($"{name} must be between {min} and {max}.");

@@ -8,7 +8,14 @@ public sealed class PresetStore(string? directory = null)
     public string[] Devices() => !Directory.Exists(root) ? [] : Directory.EnumerateDirectories(root)
         .Select(Path.GetFileName).OfType<string>().Where(Valid).Order().ToArray();
 
-    private static bool Valid(string device) => device == "Demo" ||
+    public static DspProfile ProfileFor(string device) =>
+        device.StartsWith("10x10HD-", StringComparison.Ordinal) ? DspProfile.Ten : DspProfile.Two;
+
+    public static string DeviceKey(DspProfile profile, string serial) =>
+        profile.IsTen ? "10x10HD-" + serial : serial;
+
+    private static bool Valid(string device) => ValidSerial(ProfileFor(device).IsTen ? device["10x10HD-".Length..] : device);
+    private static bool ValidSerial(string device) => device == "Demo" ||
         ushort.TryParse(device, out var id) && id is > 0 and < ushort.MaxValue && device == id.ToString();
 
     private string FileName(string device, byte slot)
@@ -23,6 +30,7 @@ public sealed class PresetStore(string? directory = null)
         {
             using var input = File.OpenRead(FileName(device, slot));
             var config = DspConfiguration.FromXml(input);
+            CheckProfile(device, config);
             config.ValidatePreset();
             return config;
         }
@@ -30,8 +38,15 @@ public sealed class PresetStore(string? directory = null)
         catch (DirectoryNotFoundException) { return null; }
     }
 
+    private static void CheckProfile(string device, DspConfiguration config)
+    {
+        if (ProfileFor(device) != config.Profile)
+            throw new InvalidDataException($"Preset profile does not match {device}.");
+    }
+
     public void Save(string device, byte slot, DspConfiguration config)
     {
+        CheckProfile(device, config);
         string path = FileName(device, slot);
         var backups = Directory.CreateDirectory(Path.Combine(root, device, "Backups"));
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";

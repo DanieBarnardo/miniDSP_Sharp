@@ -2,9 +2,26 @@
 
 ![Dan's miniDSP logo](src/MiniDSPSharp.Desktop/Assets/DansMiniDSP-Logo.png)
 
-Control a miniDSP over USB, edit a 2x4 HD preset offline, or practise with a simulated device. This independent C# desktop app builds on **[Mathieu Rene](https://github.com/mrene)'s original [minidsp-rs](https://github.com/mrene/minidsp-rs) project**. See [Credits and licence](#credits-and-licence) for the original source and the work adapted here.
+Control a miniDSP over USB or edit presets offline with the 2x4 HD and 10x10 HD simulators. This independent C# desktop app builds on **[Mathieu Rene](https://github.com/mrene)'s original [minidsp-rs](https://github.com/mrene/minidsp-rs) project**. See [Credits and licence](#credits-and-licence) for the original source and the work adapted here.
 
 [Start here](#start-here) · [Routing](#route-an-input) · [EQ](#try-a-parametric-eq-cut) · [Outputs](#adjust-an-output) · [Presets](#manage-presets) · [Troubleshooting](#troubleshooting)
+
+## Try the 10x10 HD simulator
+
+The 10x10 HD preview is available from source. The existing 1.0.0 MSI predates it. With .NET 10 installed, run this command from the repository root.
+
+```powershell
+dotnet run --project src/MiniDSPSharp.Desktop -c Release -- --demo-10x10
+```
+
+Both `--demo-10x10` and `--demo` disable USB discovery. Use **Try 10x10 HD** or **Try 2x4 HD** to switch simulators. Switching resets the simulated processor and drops unapplied drafts. Saved working files persist. **Sync to demo** sends the current local slot to the simulator.
+
+1. The 10x10 HD opens with **Hide digital channels** checked. For RCA connections, use analogue inputs and outputs 1–8 and the 8 × 8 **Routing** matrix. Clear the checkbox to reveal digital channels 9–10, all 100 routes and the digital source selector. Hiding channels leaves their settings and active routes intact. Use the channel gain controls for level adjustments.
+2. Choose **Outputs**, then select **HPF** on the desired channel. For a low-frequency test, try a Butterworth 24 dB/oct high-pass at 18 Hz. The graph models 48 kHz processing with fixed-point rounding. Verify the actual response independently before relying on a filter for driver protection.
+3. Use **PEQ** for up to six standard bands per channel. Output delay is limited to 15 ms on analogue channels and 8 ms on digital channels. Compressor controls, meters, FIR and the special SUB_EQ mode are unavailable in this preview.
+4. Use **Edit offline** and select **10x10HD-Demo** to prepare any of four slots locally. New slots start with muted outputs and one-to-one routing. The app stores 300 editable blocks per complete slot. **Export XML** saves a Dan's miniDSP file for this profile. The manufacturer's plug-in XML format still needs verification. Files from the two profiles cannot be interchanged.
+
+**USB is read-only for the 10x10 HD.** The app recognises hardware ID 1 with DSP version 51 and requests master status. The [10x10 HD manual](https://www.minidsp.com/images/documents/miniDSP%2010x10%20Hd%20and%208x8%20kit%20User%20Manual.pdf) specifies 48 kHz for the full configuration. The [Rust profile](https://github.com/mrene/minidsp-rs/blob/8e987f9d16c580482eda1b52692b3238c18d7ab8/protocol/src/device/m10x10hd.rs) lists 96 kHz and omits the sixth output band from its descriptors. The simulator uses the sixth register symbol for each output. Channel order, filter order, high/low-pass groups, source codes and all wire encodings remain provisional. The reduced-input 96 kHz plug-in is unsupported.
 
 ## Install on Windows x64
 
@@ -18,7 +35,7 @@ To remove the application, use **Settings → Apps → Installed apps**. Preset 
 
 ## Start here
 
-The screenshots use **Demo mode**. You can follow along without connecting a processor or playing audio.
+The examples below describe the **2x4 HD**. The screenshots use **Demo mode**. You can follow along without connecting a processor or playing audio.
 
 1. Launch **Dan's miniDSP Demo** from Start. For an unpacked build, open PowerShell in the application folder and run `.\MiniDSPSharp.Desktop.exe --demo`. If you have the source code, follow [Build from source](#build-from-source).
 2. Look for **Simulation only · USB discovery disabled** in the top bar. The simulated 2x4 HD starts on **Config 1** with **Toslink** selected. The moving meters use a generated signal.
@@ -32,7 +49,7 @@ Connect the miniDSP by USB and start the app normally. It selects the first resp
 
 Check two places before editing. The top-right badge tells you where the master controls and meters come from. The line below the tabs tells you which preset data you are editing. **USB live** and a local copy of the filters can appear together.
 
-The DSP editor supports the **96 kHz miniDSP 2x4 HD** (hardware ID 10, DSP version 100). Check the sample rate before writing. The 48 kHz variant is unsupported. DDRC-24, Flex, Flex HTx and SHD profiles support master controls. Unknown profiles stay read-only.
+The USB DSP editor supports the **96 kHz miniDSP 2x4 HD** (hardware ID 10, DSP version 100). Check the sample rate before writing. The 48 kHz variant is unsupported. DDRC-24, Flex, Flex HTx and SHD profiles support master controls. Unknown profiles stay read-only.
 
 | Control | What happens when you use it |
 | --- | --- |
@@ -107,11 +124,11 @@ A **block** is one editable setting, such as a single EQ band or one route. A **
 | **Apply to USB device** | Saves locally, then sends the selected block. Applying a bypass alone leaves the existing coefficients in place. |
 | **Live edits** | Opt-in immediate updates. Press Enter in a numeric field, release a PEQ slider, toggle a processing checkbox or change a filter type to send that block. Use Apply for FIR text. |
 | **Sync to demo** | Sends the complete local copy to the simulator. The simulated processor resets at startup. Saved Demo files persist. |
-| **Synchronize to device** | Overwrites all 104 supported blocks in the active hardware slot, including parameter values for bypassed blocks. |
+| **Upload to Device** | Overwrites all 104 supported blocks in the active hardware slot, including parameter values for bypassed blocks. |
 
 > **Full USB sync can overwrite a calibration.** Physical writes are still awaiting hardware verification. Test the workflow with **Sync to demo** first.
 
-For a full USB transfer, check the serial number and active Config against the intended local copy. Mute the master, choose **Synchronize to device**, review the warning and confirm. Keep the master muted while checking the result. If interrupted, assume the slot may be partly updated. The app does not automatically retry writes.
+For a full USB transfer, check the serial number and active Config against the intended local copy. Mute the master, choose **Upload to Device**, review the warning and confirm. Keep the master muted while checking the result. If interrupted, assume the slot may be partly updated. The app does not automatically retry writes.
 
 A different or unknown local timestamp triggers a warning. A missing device timestamp blocks DSP writes. The app checks the timestamp before writing and the active slot between blocks. A matching timestamp or a device acknowledgement cannot verify individual filter values.
 
@@ -159,6 +176,7 @@ To rebuild the [Windows installer](Installer/Build.ps1), run `dotnet restore Min
 ```powershell
 dotnet test MiniDSPSharp.slnx -c Release --no-build
 dotnet run --project src/MiniDSPSharp.Desktop -c Release --no-build -- --demo --smoke-test
+dotnet run --project src/MiniDSPSharp.Desktop -c Release --no-build -- --demo-10x10 --smoke-test
 ```
 
 The desktop smoke test exits after three samples. The commands above use simulation and require no hardware. The [project checklist](Documents/ToDo.md) tracks hardware verification. The [desktop assets](src/MiniDSPSharp.Desktop/Assets) include the vector logo and Windows icons.
@@ -171,7 +189,7 @@ Run `dotnet run --project src/MiniDSPSharp.Api` for the API host. Its only route
 | --- | --- |
 | Protocol | Framing, checksums, hardware ID, EEPROM and float reads, volume, mute, source, preset and Dirac bypass, DSP register writes, biquads, FIR transfers, typed replies and matching |
 | Transport | HidSharp USB discovery, serialized 65-byte report exchanges and reply filtering. TCP is pending. |
-| Core | Device probing, master status, meter polling, reconnect and 2x4 HD simulator |
+| Core | Device probing, master status, meter polling, reconnect and 2x4 HD and 10x10 HD simulators |
 | Desktop | Avalonia Fluent dashboard with master and DSP controls, filter previews and FIR import |
 | Api | ASP.NET Core health endpoint |
 | Tests | xUnit protocol and simulated HID checks plus headless Avalonia interaction tests |

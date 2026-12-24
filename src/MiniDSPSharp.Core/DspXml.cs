@@ -17,6 +17,7 @@ public sealed partial class DspConfiguration
             DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 4_000_000
         });
         var root = XElement.Load(reader);
+        if (root.Name == "miniDSPSharp") return ReadTenXml(root);
         if (root.Name != "setting" || (int?)root.Element("dspversion") != 100 ||
             !root.Elements("filter").Any(x => (string?)x.Attribute("name") == "PEQ_1_10" && (int?)x.Attribute("addr") == 8325))
             throw new InvalidDataException("Expected a 96 kHz 2x4 HD setting XML file.");

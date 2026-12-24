@@ -100,7 +100,7 @@ public sealed partial class MasterControls
     {
         lock (sync)
         {
-            if (closed || !device.Is2x4Hd || IsBusy || preset > 3) return false;
+            if (closed || !device.CanEditDsp || IsBusy || preset > 3) return false;
             Error = null;
             Progress = 0;
             pluginStore = store;
@@ -123,7 +123,12 @@ public sealed partial class MasterControls
         DspConfiguration? config = null, plugin = null;
         if (before.Preset == preset)
         {
-            try { config = await DspConfiguration.ReadAsync(client, p => Progress = p, token); }
+            try
+            {
+                config = device.Is10x10Hd
+                    ? await DspConfiguration.ReadTenDemoAsync(client, p => Progress = p, token)
+                    : await DspConfiguration.ReadAsync(client, p => Progress = p, token);
+            }
             catch (Exception ex) when (ex is InvalidDataException or TimeoutException or NotSupportedException)
             {
                 await ReadPreviewKeyAsync(client, token);
@@ -169,9 +174,9 @@ public sealed partial class MasterControls
     {
         lock (sync)
         {
-            if (closed || !device.Is2x4Hd || pending != null || dsp != null || download != null) return false;
+            if (closed || !device.CanEditDsp || IsBusy) return false;
             if (preset > 3) throw new ArgumentOutOfRangeException(nameof(preset));
-            var commands = setting.Commands();
+            var commands = device.Profile.Commands(setting);
             if (setting is DspSetting.Fir { Enabled: true } fir && fir.Taps.Length > memory.Available(preset, fir.Index))
                 throw new ArgumentException($"Only {memory.Available(preset, fir.Index)} taps available on this output.");
             Progress = 0;
@@ -181,33 +186,16 @@ public sealed partial class MasterControls
         }
     }
 
-    // Single-block bypass leaves the previous parameters intact. A full transfer must
-    // also program the stored values without ever enabling a bypassed block.
-    private static Transfer FullTransfer(DspSetting setting)
-    {
-        DspSetting? active = setting switch
-        {
-            DspSetting.Compressor { Enabled: false } c => c with { Enabled = true },
-            DspSetting.Fir { Enabled: false } f => f with { Enabled = true },
-            DspSetting.Peq { Enabled: false } p => p with { Enabled = true },
-            DspSetting.Crossover { Enabled: false } c => c with { Enabled = true },
-            _ => null
-        };
-        if (active == null) return new(setting, setting.Commands());
-        var bypass = setting.Commands().Single();
-        return new(setting, [bypass, .. active.Commands().SkipLast(1), bypass]);
-    }
-
     public bool Synchronize(byte preset, DspConfiguration config, uint? expectedTimestamp)
     {
         lock (sync)
         {
-            if (closed || !device.Is2x4Hd || IsBusy || preset > 3) return false;
+            if (closed || !device.CanEditDsp || IsBusy || preset > 3 || config.Profile != device.Profile) return false;
             var copy = config.Copy(config.PluginTimestamp);
             copy.ValidatePreset();
             // Release smaller FIR allocations before requesting larger ones.
             var blocks = copy.Blocks.OrderBy(s => s is DspSetting.Fir f ? f.Taps.Length : 0)
-                .Select(FullTransfer).ToArray();
+                .Select(s => new Transfer(s, device.Profile.Commands(s, full: true))).ToArray();
             foreach (var block in blocks)
                 foreach (var command in block.Commands) _ = command.Encode();
             Progress = 0;

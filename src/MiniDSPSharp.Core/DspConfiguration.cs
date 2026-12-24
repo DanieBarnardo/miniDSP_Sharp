@@ -7,6 +7,10 @@ namespace MiniDSPSharp.Core;
 
 public sealed partial class DspConfiguration
 {
+    public DspProfile Profile { get; }
+    public DspConfiguration() : this(DspProfile.Two) { }
+    public DspConfiguration(DspProfile profile) => Profile = profile ?? throw new ArgumentNullException(nameof(profile));
+
     private readonly ConcurrentDictionary<(Type, int, int), DspSetting> settings = [];
     private readonly ConcurrentDictionary<(Type, int, int), float[]> coefficients = [];
     public int Count => settings.Count;
@@ -24,7 +28,7 @@ public sealed partial class DspConfiguration
     private void Add(DspSetting setting)
     {
         // Validate both imported and received parameters against the editable profile.
-        try { _ = setting.Commands(); }
+        try { _ = Profile.Commands(setting); }
         catch (ArgumentException) { return; }
         settings[(setting.GetType(), setting.Index, setting.Slot)] = setting;
     }

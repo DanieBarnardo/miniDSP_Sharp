@@ -13,18 +13,20 @@ public sealed partial class DspEditor
     private readonly Button offline = new() { Content = "Edit offline" };
     private readonly Button export = new() { Content = "Export XML" };
     private readonly Button adopt = new() { Content = "Import into slot", IsVisible = false };
-    private readonly Button sync = new() { Content = "Synchronize to device", Background = Brush.Parse("#392154"), Foreground = Brushes.White };
+    private const string UploadLabel = "Upload to Device";
+    private readonly Button sync = new() { Content = UploadLabel, Background = Brush.Parse("#392154"), Foreground = Brushes.White };
     private DspConfiguration? working;
     private string? offlineDevice;
     private byte offlineSlot;
     private bool fileBusy;
     private uint? pendingBaseline;
     private bool Offline => offlineDevice != null;
-    private string? Device => offlineDevice ?? (sample!.IsDemo ? "Demo" : sample.Controls.Serial);
+    private string? Device => offlineDevice ?? (sample!.IsDemo ? PresetStore.DeviceKey(sample.Device.Profile, "Demo") : sample.Controls.Serial);
     private byte Config => Offline ? offlineSlot : sample!.Status.Preset;
     private bool StampMatches => sample!.IsDemo || (working?.PluginTimestamp is > 0 and < uint.MaxValue &&
         working.PluginTimestamp == sample.Controls.DeviceTimestamp);
-    private bool Persist => Offline || !sample!.IsDemo || Application.Current?.ApplicationLifetime != null;
+    internal bool PersistDemo { get; set; } = Application.Current?.ApplicationLifetime != null;
+    private bool Persist => Offline || !sample!.IsDemo || PersistDemo;
     public event Action<bool>? OfflineChanged;
 
     private readonly Avalonia.Controls.Primitives.ToggleButton liveEdits = new()
@@ -96,9 +98,9 @@ public sealed partial class DspEditor
         offline.Content = Offline ? "Return online" : "Edit offline";
         adopt.IsVisible = imported != null;
         sync.IsVisible = !Offline && imported == null;
-        sync.Content = sample!.IsDemo ? "Sync to demo" : "Synchronize to device";
-        sync.IsEnabled = working?.Count == 104;
-        export.IsEnabled = (imported ?? working)?.Count == 104;
+        sync.Content = sample!.IsDemo ? "Sync to demo" : UploadLabel;
+        sync.IsEnabled = working?.Count == Profile.Blocks;
+        export.IsEnabled = (imported ?? working)?.Count == Profile.Blocks;
         xml.Content = imported != null ? "Close XML preview" : "Open XML";
     }
 
@@ -129,11 +131,14 @@ public sealed partial class DspEditor
             var current = sample!;
             sample = null;
             Update(current);
+            // FileAction already owns the busy flag, so Update cannot start its usual local load.
             if (current.IsDemo && Persist) await LoadLocal();
             return;
         }
         int request = revision;
-        var devices = (await Task.Run(LocalPresets.Devices)).Prepend(Device ?? "Demo").Distinct().ToArray();
+        var devices = (await Task.Run(LocalPresets.Devices))
+            .Prepend("Demo").Prepend(PresetStore.DeviceKey(DspProfile.Ten, "Demo"))
+            .Prepend(Device ?? "Demo").Distinct().ToArray();
         var device = Select(devices, 0);
         var slots = Select(["Config 1","Config 2","Config 3","Config 4"], Config);
         if (!await Confirm("Edit offline", "Choose a local copy. Empty slots start with muted outputs. Device controls will be disabled.",
@@ -142,13 +147,15 @@ public sealed partial class DspEditor
         byte slotId = (byte)slots.SelectedIndex;
         var local = await Task.Run(() => LocalPresets.Load(id, slotId));
         if (request != revision) return;
-        working = local ?? (id == Device && slotId == Config ? working : null) ?? DspConfiguration.NewPreset();
+        var profile = PresetStore.ProfileFor(id);
+        working = local ?? (id == Device && slotId == Config ? working : null) ?? DspConfiguration.NewPreset(profile);
         liveEdits.IsChecked = false;
         offlineDevice = id;
         offlineSlot = slotId;
+        imported = null;
+        SelectProfile(profile);
         OfflineChanged?.Invoke(true);
         revision++;
-        imported = null;
         ShowSource();
         LoadSetting();
     }
@@ -163,7 +170,7 @@ public sealed partial class DspEditor
         {
             var saved = LocalPresets.Load(id, slotId);
             if (saved != null) return saved;
-            if (seed?.Count != 104) return null;
+            if (seed == null || seed.Profile != PresetStore.ProfileFor(id) || seed.Count != seed.Profile.Blocks) return null;
             var initial = seed.Copy(seed.PluginTimestamp);
             LocalPresets.Save(id, slotId, initial);
             return initial;
@@ -181,7 +188,8 @@ public sealed partial class DspEditor
         await Task.Run(() => config.WriteXml(buffer));
         var file = await host.StorageProvider.SaveFilePickerAsync(new()
         {
-            Title = "Export miniDSP 2x4 HD XML", SuggestedFileName = $"Config{Config+1}.xml",
+            Title = config.Profile.IsTen ? "Export miniDSPSharp 10x10 HD XML (app only)" : "Export miniDSP 2x4 HD XML",
+            SuggestedFileName = config.Profile.IsTen ? $"10x10HD-Config{Config+1}.xml" : $"Config{Config+1}.xml",
             DefaultExtension = "xml", FileTypeChoices = [new("miniDSP XML") { Patterns = ["*.xml"] }]
         });
         if (file == null) return;
@@ -196,6 +204,7 @@ public sealed partial class DspEditor
     private async Task AdoptXml()
     {
         if (imported == null || Device is not { } id) return;
+        if (imported.Profile != Profile) throw new InvalidDataException("Select a matching device profile first.");
         imported.ValidatePreset();
         int request = revision;
         byte slotId = Config;
@@ -229,6 +238,8 @@ public sealed partial class DspEditor
         int request = revision;
         if (Device is not { } id || working == null)
             throw new ArgumentException("Choose a local preset with Edit offline or import a complete XML first.");
+        if (working.Profile != Profile || (!Offline && (!target.Device.CanEditDsp || target.Device.Profile != Profile)))
+            throw new InvalidDataException("This preset cannot be sent to the selected device.");
         var copy = working.Copy(working.PluginTimestamp, block);
         copy.ValidatePreset();
         uint? stamp = target.Controls.DeviceTimestamp;
@@ -237,14 +248,14 @@ public sealed partial class DspEditor
             if (!target.IsDemo && stamp is null or 0 or uint.MaxValue)
                 throw new ArgumentException("Device timestamp unavailable. Refresh or edit offline.");
             if (!target.IsDemo && block == null && !target.Status.Muted)
-                throw new ArgumentException("Mute the master before synchronizing. Leave it muted until you check the settings.");
+                throw new ArgumentException("Mute the master before uploading. Leave it muted until you check the settings.");
             if (block == null || !StampMatches)
             {
                 var warning = StampMatches ? "" : "Timestamp mismatch or unknown origin. The device may contain different settings.\n\n";
-                var scope = block == null ? "all 104 supported blocks" : "the selected block";
+                var scope = block == null ? $"all {Profile.Blocks} supported blocks" : "the selected block";
                 if (!await Confirm("Confirm write", $"{warning}Send {scope} to {id}, Config {slotId+1}? " +
                     "This overwrites device settings. Local backups cannot recover unknown hardware values.",
-                    block == null ? "Synchronize" : "Apply block") || request != revision) return;
+                    block == null ? (target.IsDemo ? "Synchronize" : UploadLabel) : "Apply block") || request != revision) return;
             }
         }
         if (Persist) await Task.Run(() => LocalPresets.Save(id, slotId, copy));
