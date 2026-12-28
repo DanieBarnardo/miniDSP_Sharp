@@ -6,9 +6,37 @@ Control a miniDSP over USB or edit presets offline with the 2x4 HD and 10x10 HD 
 
 [Start here](#start-here) · [Routing](#route-an-input) · [EQ](#try-a-parametric-eq-cut) · [Outputs](#adjust-an-output) · [Presets](#manage-presets) · [Troubleshooting](#troubleshooting)
 
+## Install on macOS or Linux
+
+Choose the package for your processor. These preview builds include .NET 10 and both simulators. The 10x10 HD stays read-only over USB. Native launch and hardware checks are tracked in [the checklist](Documents/ToDo.md).
+
+| Platform | Package suffix |
+| --- | --- |
+| Apple Silicon Mac | `osx-arm64.zip` |
+| Intel Mac | `osx-x64.zip` |
+| Debian or Ubuntu x86-64 desktop | `amd64.deb` |
+| Debian or Ubuntu ARM64 desktop | `arm64.deb` |
+
+**macOS** — Extract the ZIP in Finder and drag **Dan's miniDSP.app** into Applications. The preview has no Developer ID signature or notarization. macOS may block it. To start with USB discovery disabled, run the following in Terminal.
+
+```sh
+open -n "/Applications/Dan's miniDSP.app" --args --demo-10x10
+```
+
+**Linux** — From the download directory, install the matching file with APT. Substitute `arm64` for `amd64` on a 64-bit ARM desktop. Use a graphical session with X11 or XWayland.
+
+```sh
+sudo apt install ./dans-minidsp_1.0.0_amd64.deb
+dans-minidsp --demo-10x10
+```
+
+Launch **Dan's miniDSP** normally for USB discovery. The package installs a udev rule for the active local user for miniDSP vendor ID 2752. Reconnect the USB cable after installation. The shared Microchip ID 04d8:003f is deliberately excluded from automatic permission grants. Avoid launching the app as root. To uninstall, run `sudo apt remove dans-minidsp`. Local presets remain in the user profile.
+
+**Build installers** — With Python 3.10+ and the .NET 10 SDK, run `python3 Installer/package.py linux-x64` from the repository root. Other targets are `linux-arm64`, `osx-arm64` and `osx-x64`. Find the package and SHA-256 file under `bin/installers`. The [desktop workflow](.github/workflows/desktop.yml) builds on each target OS and checks both Demo modes before uploading build artifacts.
+
 ## Try the 10x10 HD simulator
 
-The 10x10 HD preview is available from source. The existing 1.0.0 MSI predates it. With .NET 10 installed, run this command from the repository root.
+The 10x10 HD preview is available from source and in the macOS and Linux packages. The original Windows 1.0.0 MSI predates it. With .NET 10 installed, run this command from the repository root.
 
 ```powershell
 dotnet run --project src/MiniDSPSharp.Desktop -c Release -- --demo-10x10

@@ -62,6 +62,14 @@ Update this checklist as work is identified, completed or verified. Keep hardwar
 - [ ] Extend the HTTP API beyond `GET /health` to expose device status and controls.
 - [ ] Add the 48 kHz 2x4 HD variant. Verify sample rate and register mappings before enabling writes.
 
+## macOS and Linux installers
+
+- [x] Cross-publish self-contained Apple Silicon and Intel app bundles and Debian amd64 and arm64 packages. Check architecture, executable permissions and unpacked payloads.
+- [x] Add native builds, tests and Demo launch checks to GitHub Actions.
+- [ ] Run the workflow on GitHub and confirm launch and preset persistence on both Mac and Linux architectures.
+- [ ] Test Linux package installation, upgrades, removal and non-root USB access. Verify macOS USB discovery independently.
+- [ ] Sign and notarize Mac releases with a Developer ID when available.
+
 ## Windows installer
 
 - [x] Package the x64 Release with a private .NET runtime and Start menu shortcuts. Extract the MSI payload, verify file sizes and run the packaged Demo smoke test using the private runtime.
