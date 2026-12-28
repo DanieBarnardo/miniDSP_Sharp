@@ -66,9 +66,13 @@
                           ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource ChoicePanel}"/>
           </StackPanel>
           <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-            <TextBlock Text="Input source" VerticalAlignment="Center" IsVisible="{Binding Supported}"/>
+            <StackPanel x:Name="SourcePanel" Orientation="Horizontal" Spacing="12">
+            <TextBlock Text="{Binding SourceLabel}" VerticalAlignment="Center" IsVisible="{Binding Supported}"/>
             <ItemsControl ItemsSource="{Binding Sources}" IsEnabled="{Binding CanEdit}" IsVisible="{Binding Supported}"
                           ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource ChoicePanel}"/>
+            </StackPanel>
+            <Button x:Name="SwitchDemo" Content="{Binding SwitchLabel}" IsVisible="False" IsEnabled="{Binding CanEdit}"
+                    ToolTip.Tip="Switch simulated device. Unapplied edits will be discarded."/>
             <TextBlock Text="{Binding Summary}" IsVisible="{Binding !Supported}" VerticalAlignment="Center"/>
           </StackPanel>
           <Grid Grid.Column="1" ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="6">

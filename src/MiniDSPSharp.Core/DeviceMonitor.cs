@@ -8,19 +8,27 @@ namespace MiniDSPSharp.Core;
 public sealed record DeviceInfo(Response.HardwareId Hardware, byte DspVersion)
 {
     public bool Is2x4Hd => Hardware.Id == 10 && DspVersion == 100;
+    public bool Is10x10Hd => Hardware.Id == 1 && DspVersion == 51;
+    public DspProfile Profile => Is10x10Hd ? DspProfile.Ten : DspProfile.Two;
+    internal bool Simulated { get; init; }
+    public bool CanEditDsp => Is2x4Hd || (Is10x10Hd && Simulated);
     public bool SupportsDirac => DspVersion is 61 or 94 or 95 or 101 or 105;
     // Source IDs follow the order in minidsp-rs protocol/src/source.rs.
     public IReadOnlyList<string> Sources { get; } = (Hardware.Id, DspVersion) switch
     {
+        (1, 51) => ["S/PDIF", "Toslink", "AES/EBU"],
         (10, 100 or 101) => ["Analog", "Toslink", "USB"],
         (27, 100) => ["Analog", "Toslink", "S/PDIF", "USB", "Bluetooth"],
         (32, 115) => ["Analog", "Toslink", "S/PDIF", "USB", "HDMI"],
         (14, _) => ["Toslink", "S/PDIF", "AES/EBU", "RCA", "XLR", "USB", "LAN"],
         _ => []
     };
-    public bool CanControl => Sources.Count > 0;
+    // Identifying a source list must never authorize writes to an unverified processor.
+    public bool CanControl => CanEditDsp ||
+        (Hardware.Id, DspVersion) is (10, 101) or (27, 100) or (32, 115) or (14, _);
     public string Model => (Hardware.Id, DspVersion) switch
     {
+        (1, 51) => "miniDSP 10x10 HD",
         (10, 100) => "miniDSP 2x4 HD",
         (10, 101) => "DDRC-24",
         (27, 100) => "miniDSP Flex",
@@ -36,7 +44,8 @@ public sealed record DeviceSnapshot(DeviceInfo Device, MasterStatus Status, floa
     public float[] Compression { get; init; } = [];
 }
 
-public sealed class DeviceMonitor(Func<IEnumerable<Func<IDeviceTransport>>>? discover = null, bool demoOnly = false)
+public sealed class DeviceMonitor(Func<IEnumerable<Func<IDeviceTransport>>>? discover = null,
+    bool demoOnly = false, bool demo10x10 = false)
 {
     private readonly Func<IEnumerable<Func<IDeviceTransport>>> scan = discover ?? UsbDiscovery.Scan;
 
@@ -65,7 +74,7 @@ public sealed class DeviceMonitor(Func<IEnumerable<Func<IDeviceTransport>>>? dis
             {
                 var id = (Response.HardwareId)await client.SendAsync(new Command.ReadHardwareId(), token);
                 var version = (Response.MemoryData)await client.SendAsync(new Command.ReadMemory(0xFFA1, 1), token);
-                info = new(id, version.Bytes.Span[0]);
+                info = new(id, version.Bytes.Span[0]) { Simulated = demo };
             }
 
             controls ??= new MasterControls(info, memory);
@@ -112,8 +121,8 @@ public sealed class DeviceMonitor(Func<IEnumerable<Func<IDeviceTransport>>>? dis
     public async IAsyncEnumerable<DeviceSnapshot> WatchAsync(
         [EnumeratorCancellation] CancellationToken token = default)
     {
-        using var demo = new Session(new DemoTransport(), true);
-        if (demoOnly)
+        using var demo = new Session(new DemoTransport(demo10x10: demo10x10), true);
+        if (demoOnly || demo10x10)
         {
             while (!token.IsCancellationRequested)
             {

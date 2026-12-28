@@ -26,6 +26,8 @@ Update this checklist as work is identified, completed or verified. Keep hardwar
 
 ## Preset management
 
+- [x] Label the full USB preset transfer **Upload to Device** in the editor and confirmation dialog.
+
 - [x] Add a local four-slot store per serial, versioned backups, offline editing, optional live block changes, XML preview, import and export.
 - [x] Round-trip a physical export through the XML writer and parser. Compare all 104 supported blocks.
 - [x] Verify full synchronization and readback in Demo mode, including bypassed parameters. Reject an unexpected timestamp or unmuted hardware before sending the first block in simulated USB tests.
@@ -33,11 +35,40 @@ Update this checklist as work is identified, completed or verified. Keep hardwar
 - [ ] Test exported XML in the official plug-in offline, including FIR taps, PEQ and crossover coefficients.
 - [ ] After backup and selection of a hardware test slot, verify live edits, full sync and interruption handling on a muted processor.
 
+## 10x10 HD preparation
+
+### Offline
+
+- [x] Recognize hardware ID 1 with DSP version 51 as a 10x10 HD candidate. Separate source labels from master write permissions. Test that discovery, reconnect and unknown variants send only reads.
+- [x] Make the sample rate, register map, limits and capabilities profile-specific for offline editing.
+- [ ] Reconcile the Rust 96 kHz constant with the manual's 48 kHz full configuration. Check the sixth output PEQ and compressor against an official export.
+- [x] Test two-byte DSP addresses, big-endian fixed-point coefficients, linear gain, mute, polarity and delay against independent packet examples. Verify stability and response after quantization, including an 18 Hz Butterworth 24 dB/oct high-pass.
+- [x] Default to eight analogue inputs and outputs, hide digital source selection and preserve channel numbering, digital settings and routing when toggling the full matrix.
+- [x] Simulate four slots and a 10 by 10 on/off matrix. Test digital channels, unavailable meters and hidden unsupported controls. Keep the 2x4 HD tests passing.
+- [x] Release build, 107 automated tests, both Demo smoke tests and the standalone Windows 10x10 HD preview smoke test passed without hardware.
+- [ ] Check scrolling and readability on a small display with Windows scaling enabled.
+- [x] Separate working files by profile, serial and slot. Validate native XML identity and required blocks per profile. Reject incompatible transfers and retain app metadata.
+- [ ] Verify official 10x10 plug-in XML with a fresh sample export. Check SUB_EQ behaviour and preserve unmapped plug-in fields before adding compatibility.
+
+### Physical device
+
+- [ ] The incoming processor has no calibration to preserve. Save any subsequent REW calibration before later write tests. With only the intended processor connected, record HID IDs and report sizes, firmware, DSP version, plug-in, serial, status and timestamp semantics using reads only.
+- [ ] Compare source IDs, routing, filter order, meter availability and readback with the official software. Distinguish missing data from zero values.
+- [ ] Confirm a muted test slot and isolate amplifier outputs before any write tests. Verify one change at a time independently, including measured crossover response and delay, before enabling full uploads.
+
 ## Remaining port work
 
 - [ ] Implement TCP transport and network device discovery.
 - [ ] Extend the HTTP API beyond `GET /health` to expose device status and controls.
-- [ ] Add DSP profiles beyond the 96 kHz 2x4 HD, including the 48 kHz variant. Verify sample rate and register mappings before enabling writes.
+- [ ] Add the 48 kHz 2x4 HD variant. Verify sample rate and register mappings before enabling writes.
+
+## macOS and Linux installers
+
+- [x] Cross-publish self-contained Apple Silicon and Intel app bundles and Debian amd64 and arm64 packages. Check architecture, executable permissions and unpacked payloads.
+- [x] Add native builds, tests and Demo launch checks to GitHub Actions.
+- [ ] Run the workflow on GitHub and confirm launch and preset persistence on both Mac and Linux architectures.
+- [ ] Test Linux package installation, upgrades, removal and non-root USB access. Verify macOS USB discovery independently.
+- [ ] Sign and notarize Mac releases with a Developer ID when available.
 
 ## Windows installer
 

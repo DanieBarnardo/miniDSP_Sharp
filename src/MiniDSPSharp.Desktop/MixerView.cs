@@ -15,40 +15,67 @@ internal sealed class MixerView : Grid
     private static readonly IBrush Dark = Brush.Parse("#606064");
     private static readonly IBrush Gray = Brush.Parse("#BCBBC0");
     private static readonly IBrush Surface = Brush.Parse("#EAEAEC");
-    private readonly Button[,] routes = new Button[2, 4];
+    private readonly Button[,] routes;
     private readonly Strip[] strips;
+    private readonly UniformGrid channels;
+    private readonly Grid? matrix;
+    private readonly TextBlock? routingTitle;
+    private readonly DspProfile profile;
+    public Border? RoutingPage { get; }
 
-    public MixerView(bool outputs, Action<Type, int, int, float?> open)
+    internal static string ChannelLabel(DspProfile profile, bool output, int index)
     {
+        string name = output ? "Output" : "Input";
+        return profile.IsTen ? $"{name} {index + 1} ({(index < 8 ? "Analogue" : "Digital")})" : $"{name} {index + 1}";
+    }
 
-        ColumnDefinitions = new(outputs ? "*" : "1*,2*");
+    public MixerView(DspProfile profile, bool outputs, Action<Type, int, int, float?> open)
+    {
+        this.profile = profile;
+        routes = outputs ? new Button[0, 0] : new Button[profile.Inputs, profile.Outputs];
+        ColumnDefinitions = new(outputs || profile.IsTen ? "*" : "1*,2*");
         ColumnSpacing = 10;
-        var channels = new UniformGrid { Columns = outputs ? 4 : 2, Rows = 1, MaxWidth = outputs ? 900 : 268 };
-        strips = Enumerable.Range(outputs ? 2 : 0, channels.Columns).Select(i => new Strip(i, open)).ToArray();
+        channels = new UniformGrid
+        {
+            Columns = outputs ? profile.Outputs : profile.Inputs, Rows = 1,
+            MaxWidth = profile.IsTen ? 1350 : outputs ? 900 : 268
+        };
+        strips = Enumerable.Range(outputs ? profile.Inputs : 0, channels.Columns)
+            .Select(i => new Strip(profile, i, open)).ToArray();
         foreach (var strip in strips) channels.Children.Add(strip);
-        Children.Add(Panel(outputs ? "Outputs" : "Inputs", channels));
+        var title = outputs ? "Outputs" : "Inputs";
+        if (profile.IsTen) title += "   ·   Meters unavailable";
+        Children.Add(Panel(title, channels));
         if (outputs) return;
 
-        var matrix = new Grid
+        matrix = new Grid
         {
-            ColumnDefinitions = new("Auto,*,*,*,*"), RowDefinitions = new("Auto,Auto,Auto"),
-            ColumnSpacing = 8, RowSpacing = 14, VerticalAlignment = VerticalAlignment.Center,
-            MaxWidth = 600, Margin = new Thickness(12, 0, 12, 14)
+            ColumnDefinitions = new("Auto" + string.Concat(Enumerable.Repeat(",*", profile.Outputs))),
+            RowDefinitions = new("Auto" + string.Concat(Enumerable.Repeat(",Auto", profile.Inputs))),
+            ColumnSpacing = profile.IsTen ? 4 : 8, RowSpacing = profile.IsTen ? 3 : 14,
+            VerticalAlignment = VerticalAlignment.Center,
+            MaxWidth = profile.IsTen ? 1200 : 600, Margin = new Thickness(12, 0, 12, 14)
         };
-        for (int i = 0; i < 2; i++)
+        for (int i = 0; i < profile.Inputs; i++)
         {
-            AddCell(matrix, Caption($"Input {i + 1}"), i + 1, 0);
-            for (int j = 0; j < 4; j++)
+            AddCell(matrix, Caption(ChannelLabel(profile, false, i)), i + 1, 0);
+            for (int j = 0; j < profile.Outputs; j++)
             {
                 int input = i, output = j;
-                if (i == 0) AddCell(matrix, Caption($"Output {j + 1}"), 0, j + 1);
+                if (i == 0) AddCell(matrix, Caption(profile.IsTen ? $"Out {j + 1}" : $"Output {j + 1}"), 0, j + 1);
                 var cell = Key("—", () => open(typeof(Route), input, output, null));
-                cell.Height = 39;
-                cell.FontSize = 17;
+                cell.Height = profile.IsTen ? 32 : 39;
+                cell.FontSize = profile.IsTen ? 15 : 17;
                 AutomationProperties.SetName(cell, $"Input {i + 1} to output {j + 1}");
                 routes[i, j] = cell;
                 AddCell(matrix, cell, i + 1, j + 1);
             }
+        }
+        if (profile.IsTen)
+        {
+            routingTitle = Caption("Routing", 19);
+            RoutingPage = Panel(routingTitle, matrix);
+            return;
         }
         var routing = Panel("Routing", matrix);
         routing.Child!.VerticalAlignment = VerticalAlignment.Center;
@@ -63,10 +90,31 @@ internal sealed class MixerView : Grid
         grid.Children.Add(child);
     }
 
-    private static Border Panel(string title, Control child)
+    public void SetAnalogueOnly(bool hideDigital)
+    {
+        if (!profile.IsTen) return;
+        int count = hideDigital ? 8 : 10;
+        channels.Columns = count;
+        // Keep the original global channel numbers and any fader drafts.
+        for (int i = 8; i < 10; i++)
+        {
+            if (hideDigital) channels.Children.Remove(strips[i]);
+            else if (!channels.Children.Contains(strips[i])) channels.Children.Add(strips[i]);
+        }
+        if (matrix == null) return;
+        routingTitle!.Text = hideDigital ? "Analogue routing   ·   8 × 8" : "Routing   ·   Outputs 1–8 Analogue, 9–10 Digital";
+        foreach (var cell in matrix.Children)
+            cell.IsVisible = GetColumn(cell) <= count && GetRow(cell) <= count;
+        for (int col = 9; col <= 10; col++)
+            matrix.ColumnDefinitions[col].Width = hideDigital ? new GridLength(0) : GridLength.Star;
+    }
+
+    private static Border Panel(string title, Control child) => Panel(Caption(title, 19), child);
+
+    private static Border Panel(TextBlock title, Control child)
     {
         var panel = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 18 };
-        panel.Children.Add(Caption(title, 19));
+        panel.Children.Add(title);
         AddCell(panel, child, 1, 0);
         return new Border
         {
@@ -94,20 +142,21 @@ internal sealed class MixerView : Grid
 
     public void UpdateLevels(float[] values)
     {
-        foreach (var strip in strips) strip.Meter.Level = values.Length == 6 ? values[strip.Index] : float.NaN;
+        foreach (var strip in strips)
+            if (strip.Meter != null)
+                strip.Meter.Level = values.Length == profile.Inputs + profile.Outputs ? values[strip.Index] : float.NaN;
     }
 
     public void Refresh(Func<Type, int, int, DspSetting?> find)
     {
         foreach (var strip in strips) strip.Refresh(find);
-        if (strips.Length != 2) return;
-        for (int i = 0; i < 2; i++)
-        for (int j = 0; j < 4; j++)
+        for (int i = 0; i < routes.GetLength(0); i++)
+        for (int j = 0; j < routes.GetLength(1); j++)
         {
             var cell = routes[i, j];
             var route = find(typeof(Route), i, j) as Route;
-            cell.Content = route == null ? "—" : route.Enabled ? $"{route.Db:0.##} dB" : "Off";
-            cell.Background = route?.Enabled == true ? Brush.Parse("#66656C") : Dark;
+            cell.Content = route == null ? "-" : !route.Enabled ? "Off" : profile.IsTen ? "On" : $"{route.Db:0.##} dB";
+            cell.Background = route?.Enabled == true ? profile.IsTen ? Purple : Brush.Parse("#66656C") : Dark;
             cell.Foreground = route?.Enabled == true ? Brush.Parse("#FFFF84") : Brushes.White;
         }
     }
@@ -115,7 +164,7 @@ internal sealed class MixerView : Grid
     private sealed class Strip : Grid
     {
         public int Index { get; }
-        public LevelBar Meter { get; } = new();
+        public LevelBar? Meter { get; }
         private readonly Slider fader = new()
         {
             Classes = { "fader" }, Margin = new Thickness(0, 2, 0, 10), Orientation = Orientation.Vertical, Minimum = -72, Maximum = 12,
@@ -125,19 +174,24 @@ internal sealed class MixerView : Grid
         private float? draft;
         private bool loading;
 
-        public Strip(int index, Action<Type, int, int, float?> open)
+        public Strip(DspProfile profile, int index, Action<Type, int, int, float?> open)
         {
             Index = index;
-            bool output = index >= 2;
-            string label = output ? $"Output {index - 1}" : $"Input {index + 1}";
+            bool output = index >= profile.Inputs;
+            int local = output ? index - profile.Inputs : index;
+            string label = ChannelLabel(profile, output, local);
             RowDefinitions = new("Auto,*,Auto");
             RowSpacing = 5;
             MaxWidth = output ? 196 : 108;
-            Children.Add(Caption(label, 17));
-            var levels = new Grid { ColumnDefinitions = new("64,38"), MinHeight = 164, HorizontalAlignment = HorizontalAlignment.Center };
-            levels.Children.Add(Meter);
+            if (profile.IsTen) Margin = new Thickness(2, 0);
+            var caption = Caption(label.Replace(" (", "\n").TrimEnd(')'), profile.IsTen ? 14 : 17);
+            caption.TextAlignment = TextAlignment.Center;
+            Children.Add(caption);
+            var levels = new Grid { ColumnDefinitions = new(profile.IsTen ? "38" : "64,38"),
+                MinHeight = 164, HorizontalAlignment = HorizontalAlignment.Center };
+            if (!profile.IsTen) levels.Children.Add(Meter = new LevelBar());
             AutomationProperties.SetName(fader, $"{label} gain draft");
-            AddCell(levels, fader, 0, 1);
+            AddCell(levels, fader, 0, profile.IsTen ? 0 : 1);
             AddCell(this, levels, 1, 0);
             var keys = new StackPanel { Spacing = 2 };
             gain = Key("—", () => open(typeof(Gain), index, 0, draft));
@@ -155,15 +209,18 @@ internal sealed class MixerView : Grid
             keys.Children.Add(Key("PEQ", () => open(typeof(Peq), index, 0, null)));
             if (output)
             {
-                var extra = new UniformGrid { Columns = 2, Rows = 3 };
+                var extra = new UniformGrid { Columns = profile.IsTen ? 1 : 2, Rows = profile.IsTen ? 4 : 3 };
                 void Add(string name, Type type, int slot = 0) =>
-                    extra.Children.Add(new Border { Padding = new Thickness(1), Child = Key(name, () => open(type, index - 2, slot, null)) });
+                    extra.Children.Add(new Border { Padding = new Thickness(1), Child = Key(name, () => open(type, local, slot, null)) });
                 Add("HPF", typeof(Crossover));
                 Add("LPF", typeof(Crossover), 1);
                 Add("Delay", typeof(Delay));
                 Add("Polarity", typeof(Polarity));
-                Add("Comp", typeof(Compressor));
-                Add("FIR", typeof(Fir));
+                if (!profile.IsTen)
+                {
+                    Add("Comp", typeof(Compressor));
+                    Add("FIR", typeof(Fir));
+                }
                 keys.Children.Add(extra);
             }
             mute = Key("Mute", () => open(typeof(Mute), index, 0, null));

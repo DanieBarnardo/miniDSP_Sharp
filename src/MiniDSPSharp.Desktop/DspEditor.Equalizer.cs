@@ -17,7 +17,9 @@ public sealed partial class DspEditor
     {
         string[] colors = ["#347BA6", "#237F82", "#31833D", "#797C24", "#B55909",
             "#C43717", "#C71C35", "#B11971", "#783178", "#393480"];
-        for (int i = 0; i < colors.Length; i++)
+        bands.Children.Clear();
+        bands.ColumnDefinitions.Clear();
+        for (int i = 0; i < Profile.Bands; i++)
         {
             int band = i;
             bands.ColumnDefinitions.Add(new ColumnDefinition());
@@ -125,14 +127,14 @@ public sealed partial class DspEditor
     {
         var active = new List<Biquad>();
         int known = 0;
-        for (int i = 0; i < 10; i++)
+        for (int i = 0; i < Profile.Bands; i++)
         {
             var eq = i == Slot ? selected : FindSetting(typeof(Peq), Index, i) as Peq;
             if (eq == null) continue;
             known++;
-            if (eq.Enabled) active.Add(Biquad.Equalizer(eq.Shape, eq.Hz, eq.Db, eq.Q));
+            if (eq.Enabled) active.Add(plot.Design(eq));
         }
-        var design = Biquad.Equalizer(selected.Shape, selected.Hz, selected.Db, selected.Q);
+        var design = plot.Design(selected);
         if (coefficients != null)
             coefficients.Text = "Biquad preview    " + string.Join("     ", new[] { "b0", "b1", "b2", "a1", "a2" }
                 .Zip(design.Coefficients, (key, value) => $"{key} = {value:G8}"));

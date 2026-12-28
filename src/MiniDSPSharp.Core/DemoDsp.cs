@@ -4,7 +4,7 @@ using System.Numerics;
 namespace MiniDSPSharp.Core;
 
 // One DSP bank per demo preset. Consume the actual command payloads, including FIR chunks.
-internal sealed class DemoDsp
+internal sealed class DemoDsp : IDemoDsp
 {
     private readonly int[] integers = new int[6232];
     private readonly float[] gains = new float[64];

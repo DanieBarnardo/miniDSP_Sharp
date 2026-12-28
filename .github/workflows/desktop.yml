@@ -1,0 +1,72 @@
+name: Desktop packages
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: osx-arm64, runner: macos-15 }
+          - { target: osx-x64, runner: macos-15-intel }
+          - { target: linux-x64, runner: ubuntu-24.04 }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm }
+          - { target: win-x64, runner: windows-2025 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v5
+        if: runner.os != 'Windows'
+        with:
+          python-version: '3.12'
+      - name: Install desktop test dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libfontconfig1 libice6 libsm6 libx11-xcb1
+      - run: dotnet build MiniDSPSharp.slnx -c Release
+      - run: dotnet test MiniDSPSharp.slnx -c Release --no-build
+      - name: Build desktop installer
+        if: runner.os != 'Windows'
+        run: python Installer/package.py ${{ matrix.target }}
+      - name: Install Debian package and run both demos
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ./bin/installers/*.deb
+          xvfb-run -a dans-minidsp --demo --smoke-test
+          xvfb-run -a dans-minidsp --demo-10x10 --smoke-test
+      - name: Extract Mac bundle and run both demos
+        if: runner.os == 'macOS'
+        run: |
+          unzip -q bin/installers/'DansMiniDSP-'*.zip -d "$RUNNER_TEMP"
+          app="$RUNNER_TEMP/Dan's miniDSP.app/Contents"
+          plutil -lint "$app/Info.plist"
+          "$app/MacOS/MiniDSPSharp.Desktop" --demo --smoke-test
+          "$app/MacOS/MiniDSPSharp.Desktop" --demo-10x10 --smoke-test
+      - name: Test Windows demos and build MSI
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($mode in '--demo','--demo-10x10') {
+            dotnet run --project src/MiniDSPSharp.Desktop -c Release --no-build -- $mode --smoke-test
+            if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          }
+          ./Installer/Build.ps1
+          New-Item -ItemType Directory -Force bin/installers
+          Copy-Item Installer/DansMiniDSP-*.msi* bin/installers/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DansMiniDSP-${{ matrix.target }}
+          path: bin/installers/
+          if-no-files-found: error

@@ -14,13 +14,14 @@ public sealed partial class DspEditor : UserControl
 {
     private static readonly IBrush Success = Brush.Parse("#16684F");
     private static readonly IBrush Soft = Brush.Parse("#413651");
-    private static readonly string[] Outputs = ["Output 1", "Output 2", "Output 3", "Output 4"];
-    private static readonly string[] Inputs = ["Input 1", "Input 2"];
+    private DspProfile Profile { get; set; } = DspProfile.Two;
+    private string[] Outputs = [], Inputs = [];
     private static readonly Type[] Types = [typeof(Gain), typeof(Mute), typeof(Route), typeof(Delay),
         typeof(Polarity), typeof(Peq), typeof(Crossover), typeof(Compressor), typeof(Fir)];
 
-    private readonly ComboBox block = Select(["Channel gain", "Channel mute", "Routing", "Delay", "Polarity",
-        "Parametric EQ", "Crossover", "Compressor", "FIR filter"], 0);
+    private static readonly string[] Blocks = ["Channel gain", "Channel mute", "Routing", "Delay", "Polarity",
+        "Parametric EQ", "Crossover", "Compressor", "FIR filter"];
+    private readonly ComboBox block = Select([], -1);
     private readonly ComboBox channel = Select([], -1), slot = Select([], -1);
     private readonly TextBlock heading = Label("", 16);
     private readonly TextBlock note = Label("");
@@ -33,6 +34,7 @@ public sealed partial class DspEditor : UserControl
     private readonly ResponsePlot plot = new();
     private readonly DispatcherTimer progress = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private DeviceSnapshot? sample;
+    internal bool CanSwitchDemo => !Offline && !fileBusy && !sending && !downloading;
     private Func<DspSetting>? read;
     private bool changing, sending, downloading;
     private readonly TextBlock source = Label("");
@@ -44,25 +46,30 @@ public sealed partial class DspEditor : UserControl
     private bool unavailable;
     private readonly PluginPresetStore pluginStore = new();
     private DspConfiguration? imported;
-    private int Index => channel.SelectedIndex;
+    private readonly CheckBox hideDigital = new() { Content = "Hide digital channels", IsChecked = true };
+    internal event Action<bool>? DigitalVisibilityChanged;
+    private bool AnalogueOnly => Profile.IsTen && hideDigital.IsChecked == true;
+    private bool Combined => Kind == typeof(Gain) || Kind == typeof(Mute) || Kind == typeof(Peq);
+    // Combined lists omit inputs 9 and 10 in the analogue view. DSP outputs still start at index 10.
+    private int Index => channel.SelectedIndex >= Inputs.Length && Combined
+        ? channel.SelectedIndex + Profile.Inputs - Inputs.Length : channel.SelectedIndex;
     private int Slot => Math.Max(0, slot.SelectedIndex);
     private Type Kind => Types[block.SelectedIndex];
 
-    private readonly MixerView inputs, outputs;
+    private MixerView inputs = null!, outputs = null!;
+    private readonly Grid surface = new() { Background = Brush.Parse("#EAEAEC") };
     private readonly StackPanel detail = new() { Spacing = 8, Margin = new Thickness(16, 10) };
     private readonly Button[] pages = [new() { Content = "Inputs & Routing" }, new() { Content = "Outputs" },
-        new() { Content = "Signal processing" }];
+        new() { Content = "Signal processing" }, new() { Content = "Routing" }];
     private readonly Grid bands = new();
     private float? proposedGain;
     private int page;
 
     public DspEditor()
     {
-        inputs = new(false, OpenBlock);
-        outputs = new(true, OpenBlock);
         var tools = new WrapPanel();
         var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
-        for (int i = 0; i < pages.Length; i++)
+        foreach (int i in new[] { 0, 3, 1, 2 })
         {
             int p = i;
             pages[i].Click += (_, _) => Navigate(p);
@@ -95,14 +102,26 @@ public sealed partial class DspEditor : UserControl
         EnableLiveEdits(footer);
         footer.Children.Add(note);
         detail.Children.Add(footer);
-        var surface = new Grid { Background = Brush.Parse("#EAEAEC") };
-        surface.Children.Add(inputs);
-        surface.Children.Add(outputs);
-        surface.Children.Add(detail);
         Grid.SetRow(surface, 2);
         edit.Children.Add(surface);
         source.Name = "SettingsSource";
         var status = new DockPanel { Margin = new Thickness(4, 0) };
+        DockPanel.SetDock(hideDigital, Dock.Right);
+        status.Children.Add(hideDigital);
+        ToolTip.SetTip(hideDigital, "Show only analogue channels 1–8. Digital routes and settings remain active.");
+        hideDigital.IsCheckedChanged += (_, _) =>
+        {
+            int index = Index, band = Slot;
+            UpdateVisibility();
+            // Leave visible drafts intact. Exit a hidden channel instead of redirecting its edit.
+            bool hidden = AnalogueOnly && (index % 10 >= 8 || (Kind == typeof(Route) && band >= 8));
+            if (hidden)
+            {
+                proposedGain = null;
+                Navigate(Kind == typeof(Route) ? 3 : Combined && index < Profile.Inputs ? 0 : 1);
+            }
+            Configure(hidden ? 0 : index, hidden ? 0 : band, keepDraft: !hidden);
+        };
         DockPanel.SetDock(savedPreview, Dock.Right);
         status.Children.Add(savedPreview);
         status.Children.Add(source);
@@ -119,8 +138,7 @@ public sealed partial class DspEditor : UserControl
         };
         Content = panel;
         edit.IsVisible = false;
-        InitializeBands();
-        Navigate(0);
+        SelectProfile(DspProfile.Two);
         block.SelectionChanged += (_, _) => Configure();
         channel.SelectionChanged += (_, _) => LoadSetting();
         slot.SelectionChanged += (_, _) => LoadSetting();
@@ -136,6 +154,45 @@ public sealed partial class DspEditor : UserControl
             if (downloading && sample != null) source.Text = $"Reading preset {sample.Status.Preset + 1}…  {sample.Controls.Progress}%";
             else if (sample != null) result.Text = $"Sending to {sample.Device.Model}…  {sample.Controls.Progress}%";
         };
+    }
+
+    private void SelectProfile(DspProfile profile)
+    {
+        if (Profile == profile && inputs != null) return;
+        Profile = profile;
+        plot.Profile = profile;
+        changing = true;
+        hideDigital.IsVisible = profile.IsTen;
+        block.ItemsSource = profile.IsTen ? Blocks[..7] : Blocks;
+        block.SelectedIndex = 0;
+        channel.SelectedIndex = -1;
+        proposedGain = null;
+        read = null;
+        pages[0].Content = profile.IsTen ? "Inputs" : "Inputs & Routing";
+        pages[3].IsVisible = profile.IsTen;
+        surface.Children.Clear();
+        inputs = new(profile, false, OpenBlock);
+        outputs = new(profile, true, OpenBlock);
+        UpdateVisibility();
+        surface.Children.Add(inputs);
+        if (inputs.RoutingPage != null) surface.Children.Add(inputs.RoutingPage);
+        surface.Children.Add(outputs);
+        surface.Children.Add(detail);
+        InitializeBands();
+        Navigate(0);
+        changing = false;
+        Configure();
+    }
+
+    private void UpdateVisibility()
+    {
+        Inputs = Enumerable.Range(0, AnalogueOnly ? 8 : Profile.Inputs)
+            .Select(i => MixerView.ChannelLabel(Profile, false, i)).ToArray();
+        Outputs = Enumerable.Range(0, AnalogueOnly ? 8 : Profile.Outputs)
+            .Select(i => MixerView.ChannelLabel(Profile, true, i)).ToArray();
+        inputs.SetAnalogueOnly(AnalogueOnly);
+        outputs.SetAnalogueOnly(AnalogueOnly);
+        DigitalVisibilityChanged?.Invoke(AnalogueOnly);
     }
 
     private void Download()
@@ -156,6 +213,7 @@ public sealed partial class DspEditor : UserControl
         inputs.IsVisible = page == 0;
         outputs.IsVisible = page == 1;
         detail.IsVisible = page == 2;
+        if (inputs.RoutingPage != null) inputs.RoutingPage.IsVisible = page == 3;
         for (int i = 0; i < pages.Length; i++)
             pages[i].Background = Brush.Parse(page == i ? "#FAFAFB" : "#BDBDC2");
         if (sample != null && page != 2)
@@ -197,7 +255,7 @@ public sealed partial class DspEditor : UserControl
         bool changed = sample?.Controls != next.Controls || sample.Status.Preset != next.Status.Preset;
         sample = next;
         if (Offline) return;
-        edit.IsVisible = next.Device.Is2x4Hd;
+        edit.IsVisible = next.Device.CanEditDsp;
         if (changed)
         {
             result.Text = "";
@@ -211,11 +269,14 @@ public sealed partial class DspEditor : UserControl
             imported = null;
             xml.Content = "Open preset XML…";
             downloading = false;
+            if (edit.IsVisible) SelectProfile(next.Device.Profile);
             ShowSource();
             progress.Stop();
             sending = false;
             if (edit.IsVisible) Configure();
-            else result.Text = "Signal processing requires a miniDSP 2x4 HD.";
+            else result.Text = next.Device.Is10x10Hd
+                ? "10x10 HD detected. USB is read-only pending hardware verification. Use the 10x10 HD demo to edit offline."
+                : "Signal processing is unavailable for this device.";
             if (!next.IsDemo && next.Device.Is2x4Hd) Download();
             else if (next.IsDemo && Persist) _ = FileAction(LoadLocal);
             if (interrupted) Warn("Device or preset changed. Check the previous device before retrying.");
@@ -296,7 +357,8 @@ public sealed partial class DspEditor : UserControl
         }
         else if (working != null)
         {
-            string mode = Offline ? "Offline" : sample.IsDemo ? "Demo" : "Local preset";
+            string mode = Offline ? $"Offline   ·   {Profile.Name} at {Profile.SampleRate / 1000} kHz"
+                : sample.IsDemo ? "Demo" : "Local preset";
             string state = Offline ? "Device controls disabled" : sample.IsDemo ? "Simulated device" :
                 StampMatches ? "Timestamp matched at load · USB values unverified" : "Timestamp mismatch or unknown · Check before sending";
             source.Foreground = !Offline && !StampMatches ? Brush.Parse("#924315") : Soft;
@@ -319,7 +381,7 @@ public sealed partial class DspEditor : UserControl
         }
         else
             source.Text = $"USB snapshot   ·   {config.Count} editable blocks   ·   {config.RawCount} coefficient sets" +
-                (config.Count < 104 ? "   ·   Partial" : "") + "   ·   Session edits unverified";
+                (config.Count < Profile.Blocks ? "   ·   Partial" : "") + "   ·   Session edits unverified";
     }
 
     private async Task OpenXml(string? link = null)
@@ -344,7 +406,8 @@ public sealed partial class DspEditor : UserControl
             {
                 var files = await host.StorageProvider.OpenFilePickerAsync(new()
                 {
-                    Title = "Open a 2x4 HD preset", FileTypeFilter = [new("miniDSP XML") { Patterns = ["*.xml"] }]
+                    Title = Profile.IsTen ? "Open a Dan's miniDSP 10x10 HD preset" : "Open a 2x4 HD preset",
+                    FileTypeFilter = [new("miniDSP XML") { Patterns = ["*.xml"] }]
                 });
                 if (files.Count == 0 || request != revision) return;
                 name = files[0].Name;
@@ -365,6 +428,11 @@ public sealed partial class DspEditor : UserControl
                 });
             }
             if (request != revision) return;
+            if (config.Profile != Profile)
+            {
+                Warn("This preset belongs to a different device profile.");
+                return;
+            }
             imported = config;
             previewName = name;
             xml.Content = "Close XML preview";
@@ -374,31 +442,34 @@ public sealed partial class DspEditor : UserControl
         catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException or FormatException or
             OverflowException or System.Xml.XmlException or UnauthorizedAccessException)
         {
-            if (request == revision) Warn("Could not open the saved 2x4 HD preset. Check the path and XML format.");
+            if (request == revision) Warn(Profile.IsTen
+                ? "Open a 10x10 HD XML exported by Dan's miniDSP. Official plug-in files are not supported yet."
+                : "Could not open the saved 2x4 HD preset. Check the path and XML format.");
         }
     }
 
-    private void Configure(int? target = null, int band = 0)
+    private void Configure(int? target = null, int band = 0, bool keepDraft = false)
     {
         if (changing || sample == null || block.SelectedIndex < 0) return;
         changing = true;
-        int prior = channel.SelectedItem is string name ? Array.IndexOf(Outputs, name) : -1;
+        string? prior = channel.SelectedItem as string;
         string[] names = Kind == typeof(Route) ? Inputs :
-            Kind == typeof(Gain) || Kind == typeof(Mute) || Kind == typeof(Peq) ? [.. Inputs, .. Outputs] : Outputs;
+            Combined ? [.. Inputs, .. Outputs] : Outputs;
+        if (Combined && target >= Profile.Inputs) target -= Profile.Inputs - Inputs.Length;
         channel.ItemsSource = names;
-        channel.SelectedIndex = target ?? (prior >= 0 && names.Length >= 4 ? prior + names.Length - 4 : 0);
+        channel.SelectedIndex = target ?? Math.Max(0, Array.IndexOf(names, prior));
         string[] slots = Kind == typeof(Route) ? Outputs :
-            Kind == typeof(Peq) ? Enumerable.Range(1, 10).Select(i => $"Band {i}").ToArray() :
+            Kind == typeof(Peq) ? Enumerable.Range(1, Profile.Bands).Select(i => $"Band {i}").ToArray() :
             Kind == typeof(Crossover) ? ["High-pass", "Low-pass"] : [];
         slot.ItemsSource = slots;
         slot.IsVisible = slots.Length > 0 && Kind != typeof(Peq);
         slot.SelectedIndex = slots.Length > 0 ? band : -1;
         changing = false;
-        LoadSetting();
+        if (!keepDraft) LoadSetting();
     }
 
     private string StoredNote() => sample!.IsDemo ? "Stored in this demo preset." :
-        "96 kHz profile · Last edit in this session, unverified.";
+        $"{Profile.SampleRate / 1000} kHz profile · Last edit in this session, unverified.";
 
     private void LoadSetting(bool replacement = false)
     {
@@ -458,14 +529,16 @@ public sealed partial class DspEditor : UserControl
         else if (Kind == typeof(Route))
         {
             var s = saved as Route;
-            var enabled = Toggle("Route input to output", s?.Enabled ?? (Index == Slot % 2));
-            var gain = Number("Mix gain (dB)   −72 to +12", s?.Db ?? 0);
+            var enabled = Toggle("Route input to output", s?.Enabled ?? (Profile.IsTen ? Index == Slot : Index == Slot % 2));
+            Func<float> gain = Profile.IsTen ? () => 0 : Number("Mix gain (dB)   -72 to +12", s?.Db ?? 0);
+            if (Profile.IsTen) form.Children.Add(Label("Routes switch on or off. Adjust gain on the input or output channel."));
             read = () => new Route(Index, Slot, gain(), enabled());
         }
         else if (Kind == typeof(Delay))
         {
-            var delay = Number("Output delay (ms)   0 to 80", (float)((saved as Delay)?.Ms ?? 0));
-            form.Children.Add(Label("Rounded to the nearest sample at 96 kHz."));
+            var limit = Profile.IsTen ? (Index < 8 ? 15 : 8) : 80;
+            var delay = Number($"Output delay (ms)   0 to {limit}", (float)((saved as Delay)?.Ms ?? 0));
+            form.Children.Add(Label($"Rounded to the nearest sample at {Profile.SampleRate / 1000} kHz."));
             read = () => new Delay(Index, delay());
         }
         else if (Kind == typeof(Polarity))
@@ -550,7 +623,7 @@ public sealed partial class DspEditor : UserControl
         try
         {
             var setting = read();
-            _ = setting.Commands();
+            _ = Profile.Commands(setting);
             if (setting is Peq eq) PreviewEqualizer(eq);
             else plot.Show(setting);
         }

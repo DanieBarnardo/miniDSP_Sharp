@@ -16,13 +16,20 @@ public sealed class ResponsePlot : Control
     private readonly IBrush Text = Brush.Parse("#393441");
 
     private bool equalizer;
+    internal DspProfile Profile { get; set; } = DspProfile.Two;
     public ResponsePlot() => Height = 233;
+
+    internal Biquad Design(DspSetting.Peq eq)
+    {
+        var design = Biquad.Equalizer(eq.Shape, eq.Hz, eq.Db, eq.Q, Profile.SampleRate);
+        return Profile.IsTen ? design.Quantize() : design;
+    }
 
     public void ShowEqualizer(Biquad[] stages, int known, bool enabled)
     {
         equalizer = true;
         title = $"PEQ preview   ·   {stages.Length} enabled" +
-            (known < 10 ? $"   ·   {10 - known} unavailable bands omitted" : "") +
+            (known < Profile.Bands ? $"   ·   {Profile.Bands - known} unavailable bands omitted" : "") +
             (enabled ? "" : "   ·   Selected band bypassed");
         Calculate(stages, null);
         InvalidateVisual();
@@ -50,8 +57,9 @@ public sealed class ResponsePlot : Control
         if (setting == null) return;
         Biquad[] stages = setting switch
         {
-            DspSetting.Peq p => [Biquad.Equalizer(p.Shape, p.Hz, p.Db, p.Q)],
-            DspSetting.Crossover x => Biquad.Crossover(x.HighPass, x.Hz, x.Slope),
+            DspSetting.Peq p => [Design(p)],
+            DspSetting.Crossover x => Biquad.Crossover(x.HighPass, x.Hz, x.Slope, Profile.SampleRate)
+                .Select(b => Profile.IsTen ? b.Quantize() : b).ToArray(),
             _ => []
         };
         bool active = setting is DspSetting.Peq { Enabled: true } or DspSetting.Crossover { Enabled: true }
@@ -66,7 +74,7 @@ public sealed class ResponsePlot : Control
         db = new double[321];
         for (int i = 0; i < db.Length; i++)
         {
-            var z = Biquad.UnitDelay(10 * Math.Pow(2000, i / 320d));
+            var z = Biquad.UnitDelay(10 * Math.Pow(2000, i / 320d), Profile.SampleRate);
             Complex response = 1;
             foreach (var stage in stages) response *= stage.Response(z);
             if (setting is DspSetting.Fir fir)

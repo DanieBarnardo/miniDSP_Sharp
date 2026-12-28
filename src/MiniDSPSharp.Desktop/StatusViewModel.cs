@@ -10,9 +10,13 @@ public sealed class StatusViewModel : INotifyPropertyChanged
     public DeviceSnapshot? Snapshot => current;
     public event PropertyChangedEventHandler? PropertyChanged;
     public string Model => current?.Device.Model ?? "Searching for miniDSP…";
-    public string Mode => current == null ? "Scanning" : current.IsDemo ? "Demo mode" : "USB live";
+    public string Mode => current == null ? "Scanning" : current.IsDemo ? "Demo mode" :
+        current.Device.CanControl ? "USB live" : "USB read-only";
+    public string SourceLabel => current?.Device.Is10x10Hd == true ? "Digital input" : "Input source";
+    public string SwitchLabel => current?.Device.Is10x10Hd == true ? "Try 2x4 HD" : "Try 10x10 HD";
     public string Firmware => current is { Device: var d }
-        ? $"Firmware {d.Hardware.FirmwareMajor}.{d.Hardware.FirmwareMinor}   ·   DSP {d.DspVersion}" : "";
+        ? $"Firmware {d.Hardware.FirmwareMajor}.{d.Hardware.FirmwareMinor}   ·   DSP {d.DspVersion}" +
+            (current.IsDemo ? $"   ·   {d.Profile.SampleRate / 1000} kHz" : "") : "";
     private double draft = -39.5;
     private bool waiting;
     public bool CanEdit => current?.Device.CanControl == true && !waiting;

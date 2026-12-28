@@ -41,7 +41,7 @@ public sealed class PluginPresetStore
                 {
                     using var stream = File.OpenRead(path);
                     var config = DspConfiguration.FromXml(stream);
-                    if (config.PluginTimestamp == stamp) return config;
+                    if (config.Profile == DspProfile.Two && config.PluginTimestamp == stamp) return config;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or XmlException or
                     InvalidDataException or FormatException or OverflowException or ArgumentException or NotSupportedException)

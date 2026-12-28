@@ -1,4 +1,4 @@
-// 2x4 HD wire format adapted from minidsp-rs protocol/src/commands.rs (Apache-2.0).
+// Wire formats adapted from minidsp-rs protocol/src/commands.rs (Apache-2.0).
 using System.Buffers.Binary;
 
 namespace MiniDSPSharp.Protocol;
@@ -10,6 +10,35 @@ public sealed record DspCommand : Command
     public override byte[] Encode() => (byte[])payload.Clone();
     public override bool Matches(Response response) =>
         payload[0] == 0x39 ? response is Response.FirLoadSize : response is Response.Ack;
+
+    // Legacy DSP writes use two address bytes with the flag in the high bit.
+    private static byte[] ShortRegister(byte opcode, int address, int size, bool flag = true)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)address, 0x7FFFu);
+        var data = new byte[size];
+        data[0] = opcode;
+        BinaryPrimitives.WriteUInt16BigEndian(data.AsSpan(1), (ushort)(address | (flag ? 0x8000 : 0)));
+        return data;
+    }
+
+    public static DspCommand Word(int address, uint value)
+    {
+        var data = ShortRegister(0x13, address, 7);
+        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(3), value);
+        return new(data);
+    }
+
+    public static DspCommand ShortBypass(int address, bool bypass) =>
+        new(ShortRegister(0x19, address, 3, bypass));
+
+    public static DspCommand FixedBiquad(int address, ReadOnlySpan<float> values)
+    {
+        if (values.Length != 5) throw new ArgumentException("Expected five coefficients.");
+        var data = ShortRegister(0x30, address, 25);
+        for (int i = 0; i < values.Length; i++)
+            BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(5 + 4 * i), FixedPoint.Encode(values[i]));
+        return new(data);
+    }
 
     private static byte[] Register(byte opcode, int address, int size, bool flag = true)
     {

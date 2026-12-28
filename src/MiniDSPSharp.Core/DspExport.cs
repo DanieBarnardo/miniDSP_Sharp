@@ -12,32 +12,34 @@ public sealed partial class DspConfiguration
 
     public DspConfiguration Copy(uint? timestamp, DspSetting? edit = null)
     {
-        var copy = new DspConfiguration { PluginTimestamp = timestamp, template = template };
+        var copy = new DspConfiguration(Profile) { PluginTimestamp = timestamp, template = template };
         foreach (var pair in settings) copy.settings[pair.Key] = pair.Value;
         if (edit != null)
         {
-            _ = edit.Commands();
+            _ = Profile.Commands(edit);
             copy.settings[(edit.GetType(), edit.Index, edit.Slot)] = edit;
         }
         return copy;
     }
 
-    public static DspConfiguration NewPreset()
+    public static DspConfiguration NewPreset() => NewPreset(DspProfile.Two);
+
+    public static DspConfiguration NewPreset(DspProfile profile)
     {
-        var result = new DspConfiguration();
-        for (int i = 0; i < 6; i++)
+        var result = new DspConfiguration(profile);
+        for (int i = 0; i < profile.Inputs + profile.Outputs; i++)
         {
             result.Add(new Gain(i, 0));
-            result.Add(new Mute(i, i >= 2));
-            for (int b = 0; b < 10; b++) result.Add(new Peq(i, b, EqShape.Peak, 1000, 0, .7071f, false));
+            result.Add(new Mute(i, i >= profile.Inputs));
+            for (int b = 0; b < profile.Bands; b++) result.Add(new Peq(i, b, EqShape.Peak, 1000, 0, .7071f, false));
         }
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < profile.Outputs; i++)
         {
-            for (int j = 0; j < 2; j++) result.Add(new Route(j, i, 0, j == i % 2));
+            for (int j = 0; j < profile.Inputs; j++) result.Add(new Route(j, i, 0, j == i % profile.Inputs));
             result.Add(new Delay(i, 0));
             result.Add(new Polarity(i, false));
-            result.Add(new Compressor(i, -30, 4, 40, 100, false));
-            result.Add(new Fir(i, [1,0,0,0,0,0], false));
+            if (!profile.IsTen) result.Add(new Compressor(i, -30, 4, 40, 100, false));
+            if (!profile.IsTen) result.Add(new Fir(i, [1,0,0,0,0,0], false));
             foreach (bool high in new[] { false, true })
                 result.Add(new Crossover(i, high, 80, Slope.LinkwitzRiley24, false));
         }
@@ -46,11 +48,11 @@ public sealed partial class DspConfiguration
 
     public void ValidatePreset()
     {
-        if (Count != 104) throw new ArgumentException($"A complete 2x4 HD preset requires 104 supported blocks. Found {Count}.");
+        if (Count != Profile.Blocks) throw new ArgumentException($"A complete {Profile.Name} preset requires {Profile.Blocks} supported blocks. Found {Count}.");
         int total = 0;
         foreach (var block in Blocks)
         {
-            foreach (var command in block.Commands()) _ = command.Encode();
+            foreach (var command in Profile.Commands(block, full: Profile.IsTen)) _ = command.Encode();
             if (block is not Fir f) continue;
             if (f.Taps.Length is < 6 or > 2048 || !f.Taps.All(float.IsFinite))
                 throw new ArgumentException("Invalid FIR taps.");
@@ -63,6 +65,7 @@ public sealed partial class DspConfiguration
     public void WriteXml(Stream output, bool local = false)
     {
         ValidatePreset();
+        if (Profile.IsTen) { WriteTenXml(output); return; }
         var root = template == null ? new XElement("setting", new XAttribute("version", "1.21")) : new XElement(template);
         root.SetElementValue("timestamp", local ? PluginTimestamp ?? 0 : 0);
         root.SetElementValue("dspversion", 100);
